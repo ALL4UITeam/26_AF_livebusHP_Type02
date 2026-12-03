@@ -1,0 +1,99 @@
+/* LIVEBUS 도입 문의 양식 — 서비스 화면 위에 열리는 패널(#inquiry-panel). 색과 서체는 journey.css 의 값을 쓴다 */
+.inq { --panel: #070c16; --field: #0b1220; --soft: #b9c7de; --line-strong: rgba(150, 195, 255, 0.42); --error: #ff9a8f;
+  position: fixed; inset: 0; z-index: 20; display: flex; justify-content: flex-end; font-size: 17px; line-height: 1.6; color: var(--ink); }
+.inq[hidden], .inq [hidden] { display: none !important; }
+.inq p, .inq h2, .inq h3, .inq dl, .inq dd, .inq dt { margin: 0; }
+/* 뒤의 화면을 어둡게 덮는 막(누르면 닫힌다)과, 오른쪽에서 들어오는 패널 */
+.inq__shade { position: absolute; inset: 0; background: rgba(0, 1, 5, 0.62); opacity: 0; transition: opacity 0.3s; }
+.inq__sheet { position: relative; width: min(600px, 100%); height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y;
+  padding: clamp(22px, 3vw, 40px); background: #070c16; border-left: 1px solid var(--line); box-shadow: -30px 0 80px rgba(0, 0, 0, 0.5);
+  transform: translateX(40px); opacity: 0; transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.26s; }
+.inq__sheet:focus { outline: none; }
+.inq.is-open .inq__shade { opacity: 1; }
+.inq.is-open .inq__sheet { transform: none; opacity: 1; }
+.inq__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: clamp(22px, 3vw, 34px); }
+.inq__name { display: flex; align-items: center; gap: 12px; font: 700 13px/1.4 var(--font-en); letter-spacing: 0.08em; color: var(--cyan); }
+.inq__name::before { content: ""; width: 22px; height: 1px; background: currentColor; }
+.inq__title { margin-top: 12px; font-size: clamp(26px, 2.6vw, 34px); font-weight: 700; line-height: 1.25; letter-spacing: -0.02em; }
+.inq__desc { margin-top: 8px; font-size: 16.5px; color: var(--soft); }
+.inq__close { flex: none; display: grid; place-items: center; width: 46px; height: 46px; margin: -6px -8px 0 0; border: 1px solid var(--line); border-radius: 50%; background: none; color: var(--ink); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.inq__close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+@media (hover: hover) { .inq__close:hover { border-color: var(--cyan); background: rgba(70, 207, 255, 0.12); } }
+html.inq-open .cursor { display: none; }   /* 양식 위에서는 보통의 커서를 쓴다 */
+
+/* ── 양식 ── */
+.inq .form { display: grid; gap: 24px; }
+.inq .form__legend { font-size: 14.5px; color: var(--dim); }
+.inq .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 20px; }
+.inq .field { min-width: 0; }
+.inq .field > label, .inq .field__label { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; font-size: 16px; font-weight: 600; color: var(--ink); }
+.inq .tag { display: inline-flex; align-items: center; height: 21px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 3px; font-size: 12px; font-weight: 600; line-height: 1; color: var(--dim); }
+.inq .tag--req { border-color: rgba(70, 207, 255, 0.6); color: var(--cyan); }
+.inq input[type="text"], .inq input[type="email"], .inq input[type="tel"], .inq textarea {
+  display: block; width: 100%; min-height: 54px; padding: 14px 16px; background: var(--field); border: 1px solid var(--line-strong); border-radius: 6px;
+  color: var(--ink); font: inherit; font-size: 17px; line-height: 1.5; transition: border-color 0.15s, box-shadow 0.15s, background 0.15s; appearance: none; }
+.inq textarea { min-height: 150px; resize: vertical; }
+.inq input::placeholder, .inq textarea::placeholder { color: #5f7396; }
+@media (hover: hover) { .inq input[type="text"]:hover, .inq input[type="email"]:hover, .inq input[type="tel"]:hover, .inq textarea:hover { border-color: rgba(170, 210, 255, 0.62); } }
+.inq input[type="text"]:focus, .inq input[type="email"]:focus, .inq input[type="tel"]:focus, .inq textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(70, 207, 255, 0.22); background: #0d1626; }
+.inq input:-webkit-autofill { -webkit-text-fill-color: var(--ink); box-shadow: 0 0 0 100px var(--field) inset; caret-color: var(--ink); }
+.inq .field__hint { display: flex; justify-content: space-between; gap: 16px; margin-top: 8px; font-size: 14.5px; color: var(--dim); }
+.inq .field__count { flex: none; font-variant-numeric: tabular-nums; }
+/* 오류: 해당 칸 바로 아래, 색과 기호를 함께 */
+.inq .field__error { display: flex; gap: 7px; margin-top: 8px; font-size: 15px; font-weight: 600; color: var(--error); }
+.inq .field__error::before { content: "!"; flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-top: 3px; border: 1.5px solid currentColor; border-radius: 50%; font-size: 12px; line-height: 1; }
+.inq .field.is-invalid input, .inq .field.is-invalid textarea { border-color: var(--error); }
+.inq .field.is-invalid input:focus, .inq .field.is-invalid textarea:focus { box-shadow: 0 0 0 3px rgba(255, 154, 143, 0.22); }
+
+/* 관심 서비스: 하나를 고르는 버튼 묶음 */
+.inq .choices { display: flex; flex-wrap: wrap; gap: 10px; }
+.inq .choice { position: relative; display: inline-flex; cursor: pointer; }
+.inq .choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.inq .choice span { display: inline-flex; align-items: center; min-height: 48px; padding: 0 18px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--field); font-size: 16px; font-weight: 600; color: var(--soft); transition: border-color 0.15s, color 0.15s, background 0.15s; }
+@media (hover: hover) { .inq .choice:hover span { border-color: rgba(170, 210, 255, 0.62); color: var(--ink); } }
+.inq .choice input:checked + span { border-color: var(--cyan); background: rgba(70, 207, 255, 0.14); color: #fff; }
+.inq .choice input:checked + span::before { content: ""; width: 7px; height: 7px; margin-right: 9px; border-radius: 50%; background: var(--cyan); }
+.inq .choice input:focus-visible + span { outline: 2px solid var(--cyan); outline-offset: 3px; }
+
+/* 개인정보 수집·이용 동의(문구가 등록된 경우에만 나타난다) */
+.inq .consent { padding: 18px; border: 1px solid var(--line); border-radius: 6px; background: rgba(11, 18, 32, 0.6); }
+.inq .consent__terms { display: grid; gap: 6px; margin-bottom: 14px; font-size: 15px; color: var(--soft); }
+.inq .consent__terms div { display: grid; grid-template-columns: 7.5em 1fr; gap: 12px; }
+.inq .consent__terms dt { color: var(--dim); }
+.inq .check { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; padding: 9px 0; font-size: 16.5px; font-weight: 600; cursor: pointer; }
+.inq .check input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--cyan); }
+.inq .consent__link { display: inline-block; margin-top: 4px; font-size: 14.5px; color: var(--cyan); }
+
+.inq .notice { padding: 14px 16px; border: 1px dashed var(--line-strong); border-radius: 6px; font-size: 15px; color: var(--soft); }
+.inq .notice b { color: var(--ink); font-weight: 600; }
+.inq .form__status { padding: 14px 16px; border: 1px solid var(--error); border-radius: 6px; background: rgba(255, 154, 143, 0.08); font-size: 16px; font-weight: 600; color: #ffd3cd; }
+.inq .form__status:focus { outline: none; }
+.inq .form__actions { display: flex; }
+.inq .submit { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-width: 232px; min-height: 58px; padding: 0 30px; border: 1px solid var(--cyan); border-radius: 6px; background: var(--cyan); color: #00121f; font: inherit; font-size: 17.5px; font-weight: 700; cursor: pointer; transition: background 0.2s, color 0.2s, opacity 0.2s; }
+.inq .submit::after { content: "→"; transition: transform 0.2s; }
+@media (hover: hover) { .inq .submit:hover:not(:disabled) { background: #8fe3ff; } .inq .submit:hover:not(:disabled)::after { transform: translateX(3px); } }
+.inq .submit:disabled { opacity: 0.6; cursor: progress; }
+.inq .submit:disabled::after { content: ""; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: inq-spin 0.8s linear infinite; }
+@keyframes inq-spin { to { transform: rotate(360deg); } }
+
+/* 접수 완료(서버가 접수를 확인한 경우에만) */
+.inq .done { padding: clamp(8px, 2vw, 24px) 0; }
+.inq .done:focus { outline: none; }
+.inq .done__title { font-size: clamp(24px, 2.4vw, 32px); font-weight: 700; line-height: 1.3; letter-spacing: -0.02em; }
+.inq .done__desc { margin-top: 12px; color: var(--soft); }
+.inq .done__actions { margin-top: 28px; }
+.inq .done__link { display: inline-flex; align-items: center; min-height: 54px; padding: 0 24px; border: 1px solid var(--cyan); border-radius: 6px; background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+
+@media (max-width: 560px) {
+  .inq { font-size: 16.5px; }
+  .inq__sheet { padding: 22px 18px; border-left: 0; }
+  .inq .row { grid-template-columns: minmax(0, 1fr); }
+  .inq .field__hint { flex-direction: column; gap: 4px; }
+  .inq .field__count { align-self: flex-end; }
+  .inq .submit { width: 100%; }
+  .inq .choice span { padding: 0 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inq *, .inq *::before, .inq *::after { transition: none !important; }
+  .inq .submit:disabled::after { animation-duration: 1.6s; }
+}
