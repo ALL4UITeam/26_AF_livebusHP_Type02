@@ -116,7 +116,7 @@ export function buildStop(THREE, scene, STOP) {
   const pBody = slab(0.074, 0.156, 0.0075, 0.012, pMetal, 0.0012); pBody.position.z = -0.0075; phone.add(pBody);
   const pBack = slab(0.071, 0.153, 0.001, 0.011, S.frame, 0.0005); pBack.position.z = -0.0096; phone.add(pBack);
   for (const [x, y, h] of [[0.0386, 0.022, 0.016], [-0.0386, 0.03, 0.009], [-0.0386, 0.016, 0.009]]) add(new THREE.BoxGeometry(0.0012, h, 0.0028), pMetal, x, y, -0.0038, phone);   // 전원·음량 버튼
-  const SW = 0.0684, SH = 0.1482, PW = 540, PH2 = 1170, SS = Math.min(window.innerWidth, window.innerHeight) < 600 ? 1 : 2;   // 화면 그림은 540×1170 좌표로 그리고, 큰 화면에서는 2배 해상도로 굽는다
+  const SW = 0.0684, SH = 0.1482, PW = 540, PH2 = 1170, SS = (() => { const need = (window.innerHeight * Math.min(window.devicePixelRatio || 1, 2) * 0.76) / 1170; return Math.min(window.innerWidth, window.innerHeight) < 600 || need <= 1.05 ? 1 : need <= 1.55 ? 1.5 : 2; })();   // 화면 그림은 540×1170 좌표로 그리고, 화면에 보이는 크기가 그보다 클 때만 더 크게 굽는다(스마트폰 화면의 높이는 창 높이의 76% 안쪽)
   const pScr = [screenTex(PW * SS, PH2 * SS), screenTex(PW * SS, PH2 * SS)];                                                // [밝은 화면, 어두운 화면]
   const scrGeo = new THREE.ShapeGeometry(rr(SW, SH, 0.0096), 10);
   { const pos = scrGeo.attributes.position, uv = scrGeo.attributes.uv; for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / SW + 0.5, pos.getY(i) / SH + 0.5); }
@@ -226,17 +226,26 @@ export function buildStop(THREE, scene, STOP) {
    * st: { hit(테두리에 빛이 닿은 직후), edge(빛이 들어오는 테두리: 1 오른쪽, -1 왼쪽, 0 위쪽), busT(정류장 순번으로 잰 버스 위치), prog(이 정류장까지의 진행 0~1),
    *       sw(큰 글자가 바뀌는 정도 0~1), rip(위치가 갱신되는 순간의 물결 0~1), phase(1 정류장으로 오는 중·도착, 2 출발) }
    */
+  /* 스마트폰 화면은 세 겹으로 그린다. 움직이지 않는 것(바탕 한 장 + 그 위의 정류장·카드 한 장)은 한 번만 그려 두고,
+     값이 바뀔 때는 두 장을 그대로 옮긴 뒤 움직이는 것(노선의 지나온 구간, 버스 표시, 큰 글자, 진행 막대)만 다시 그린다. 번지는 빛(shadowBlur)의 대부분이 움직이지 않는 쪽에 있다 */
+  const layer = () => { const c = document.createElement('canvas'); c.width = PW * SS; c.height = PH2 * SS; return { c, g: c.getContext('2d'), key: null }; };
+  const pBase = [layer(), layer()], pOver = [layer(), layer()];
   function drawPhone(k, st) {
-    const g = pScr[k].g, C = PAL[k], dark = k === 1, W = PW, H = PH2;
-    const glow = (col, b) => { if (dark) { g.shadowColor = col; g.shadowBlur = b * SS; } }, noGlow = () => { g.shadowBlur = 0; g.shadowOffsetY = 0; g.shadowColor = 'transparent'; };
-    g.setTransform(SS, 0, 0, SS, 0, 0); g.globalAlpha = 1; noGlow();
+    const C = PAL[k], dark = k === 1, W = PW, H = PH2;
+    const x = 110, yS = [672, 578, 467, 356, 262], yAt = (t) => { const i = Math.min(3, Math.max(0, Math.floor(t))); return yS[i] + (yS[i + 1] - yS[i]) * (t - i); }, yBus = yAt(st.busT);
+    const y = 750, h = 382;                                                // 도착 카드의 자리
+    let g, glow, noGlow;
+    const use = (ctx, clear) => { g = ctx; glow = (col, b) => { if (dark) { g.shadowColor = col; g.shadowBlur = b * SS; } }; noGlow = () => { g.shadowBlur = 0; g.shadowOffsetY = 0; g.shadowColor = 'transparent'; };
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; noGlow(); if (clear) g.clearRect(0, 0, PW * SS, PH2 * SS); g.setTransform(SS, 0, 0, SS, 0, 0); g.textBaseline = 'middle'; g.textAlign = 'left'; g.lineCap = 'round'; g.lineJoin = 'round'; };
+    /* ① 바탕: 배경, 빛이 닿은 가장자리, 상태 표시줄, 머리글, 노선의 바탕 선 */
+    const base = pBase[k], bKey = `${st.hit}|${st.edge}`;
+    if (base.key !== bKey) { base.key = bKey; use(base.g, false);
     const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, C.bg[0]); bg.addColorStop(1, C.bg[1]); g.fillStyle = bg; g.fillRect(0, 0, W, H);
     if (dark) { const top = g.createRadialGradient(W / 2, 430, 0, W / 2, 430, 460); top.addColorStop(0, 'rgba(31,120,255,0.2)'); top.addColorStop(1, 'rgba(31,120,255,0)'); g.fillStyle = top; g.fillRect(0, 0, W, H); }
     if (st.hit > 0) {                                                      // 빛이 닿은 쪽 가장자리의 짧은 반응
       const gr = st.edge === 0 ? g.createLinearGradient(0, 0, 0, 170) : st.edge > 0 ? g.createLinearGradient(W, 0, W - 170, 0) : g.createLinearGradient(0, 0, 170, 0); gr.addColorStop(0, `rgba(${C.hit},${((dark ? 0.4 : 0.34) * st.hit).toFixed(3)})`); gr.addColorStop(1, `rgba(${C.hit},0)`);
       g.fillStyle = gr; if (st.edge === 0) g.fillRect(0, 0, W, 170); else if (st.edge > 0) g.fillRect(W - 170, 0, 170, H); else g.fillRect(0, 0, 170, H);
     }
-    g.textBaseline = 'middle'; g.textAlign = 'left'; g.lineCap = 'round'; g.lineJoin = 'round';
     /* 상태 표시줄 */
     g.fillStyle = C.ink; g.strokeStyle = C.ink; g.font = `700 27px ${FONT}`; g.fillText('9:41', 46, 57);
     for (let i = 0; i < 4; i++) g.fillRect(386 + i * 9, 66 - 6 - i * 4, 6, 6 + i * 4);
@@ -248,11 +257,11 @@ export function buildStop(THREE, scene, STOP) {
     { const pg = g.createLinearGradient(0, 123, 0, 191); pg.addColorStop(0, C.acc2); pg.addColorStop(1, C.acc); g.fillStyle = pg; glow('rgba(60,170,255,0.8)', 16); rrect(g, 370, 123, 137, 68, 34); g.fill(); noGlow();
       g.fillStyle = '#fff'; g.font = `700 33px ${FONT}`; g.textAlign = 'center'; g.fillText(ROUTE.no + '번', 427, 158); g.textAlign = 'left';
       g.lineWidth = 3.6; g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(467, 152); g.lineTo(475, 161); g.lineTo(483, 152); g.stroke(); }
-    /* 노선: 위가 앞으로 갈 정류장. 버스가 지나온 구간은 진하게, 다음 정류장까지는 옅게 */
-    const x = 110, yS = [672, 578, 467, 356, 262], yAt = (t) => { const i = Math.min(3, Math.max(0, Math.floor(t))); return yS[i] + (yS[i + 1] - yS[i]) * (t - i); }, yBus = yAt(st.busT);
-    g.lineWidth = 8; g.strokeStyle = C.track; g.beginPath(); g.moveTo(x, yS[0]); g.lineTo(x, yS[4]); g.stroke();
-    g.globalAlpha = 0.5; g.strokeStyle = C.line; g.beginPath(); g.moveTo(x, yBus); g.lineTo(x, yS[3]); g.stroke(); g.globalAlpha = 1;
-    glow('rgba(42,168,255,0.9)', 12); g.beginPath(); g.moveTo(x, yS[0]); g.lineTo(x, yBus); g.stroke(); noGlow();
+      g.lineWidth = 8; g.strokeStyle = C.track; g.beginPath(); g.moveTo(x, yS[0]); g.lineTo(x, yS[4]); g.stroke();
+    }
+    /* ② 그 위에 놓이는 것: 강조된 줄, 정류장 이름, 도착 카드의 틀과 바뀌지 않는 글자, 버스 그림 */
+    const over = pOver[k], oKey = busImg ? 'img' : 'art';
+    if (over.key !== oKey) { over.key = oKey; use(over.g, true);
     { g.fillStyle = C.rowBg; rrect(g, 178, 407, 329, 120, 24); g.fill(); if (C.rowLine) { g.lineWidth = 2.5; g.strokeStyle = C.rowLine; glow('rgba(70,190,255,0.7)', 14); g.stroke(); noGlow(); } }
     ROUTE.stops.forEach((name, i) => {
       const y = yS[i], sel = i === ROUTE.here, far = i === ROUTE.stops.length - 1;
@@ -262,6 +271,28 @@ export function buildStop(THREE, scene, STOP) {
       g.fillStyle = C.acc; rrect(g, 204, 477, 132, 34, 17); g.fill(); g.fillStyle = '#fff'; g.font = `600 20px ${FONT}`; g.textAlign = 'center'; g.fillText('현재 정류장', 270, 495); g.textAlign = 'left';
       g.strokeStyle = C.chev; g.lineWidth = 4; g.beginPath(); g.moveTo(468, 455); g.lineTo(480, 467); g.lineTo(468, 479); g.stroke();
     });
+    /* 도착 카드: 노선·행선 → 도착 상태(가장 크게) → 다음 정류장과 예정 시간 */
+      { const cg = g.createLinearGradient(0, y, 0, y + h); cg.addColorStop(0, C.card[0]); cg.addColorStop(1, C.card[1]); g.fillStyle = cg;
+      if (dark) glow('rgba(50,150,255,0.5)', 22); else { g.shadowColor = 'rgba(30,70,130,0.2)'; g.shadowBlur = 30 * SS; g.shadowOffsetY = 10 * SS; }
+      rrect(g, 27, y, W - 54, h, 32); g.fill(); noGlow(); g.lineWidth = 2.5; g.strokeStyle = C.cardLine; g.stroke();
+      g.fillStyle = C.acc; rrect(g, 52, y + 24, 54, 54, 14); g.fill(); busIcon(g, 79, y + 54, 0.9, '#ffffff', C.acc);
+      g.fillStyle = C.ink; g.font = `700 29px ${FONT}`; g.fillText(`${ROUTE.no}번 · ${ROUTE.dest}`, 122, y + 52);
+      g.fillStyle = C.okBg; rrect(g, 378, y + 29, 118, 46, 23); g.fill(); g.fillStyle = C.ok; g.font = `700 22px ${FONT}`; g.fillText('운행 중', 395, y + 53); glow(C.ok, 10); g.beginPath(); g.arc(477, y + 52, 5.5, 0, 7); g.fill(); noGlow();
+      g.fillStyle = C.div; g.fillRect(52, y + 98, W - 104, 2); g.fillRect(52, y + 292, W - 104, 2);
+      g.fillStyle = C.track; rrect(g, 52, y + 260, 250, 8, 4); g.fill();
+      if (busImg) { const bw = 196, bh = bw * busImg.height / busImg.width; g.shadowColor = dark ? 'rgba(60,160,255,0.55)' : 'rgba(30,70,130,0.22)'; g.shadowBlur = (dark ? 20 : 14) * SS; g.shadowOffsetY = (dark ? 0 : 6) * SS; g.drawImage(busImg, 412 - bw / 2, y + 192 - bh / 2, bw, bh); noGlow(); }   // 이 페이지의 3D 버스를 찍은 그림
+      else busArt(g, 408, y + 186, C, dark);
+      const fy = y + 338; g.fillStyle = C.acc; g.beginPath(); g.arc(66, fy - 4, 10, Math.PI, 0); g.quadraticCurveTo(76, fy + 5, 66, fy + 14); g.quadraticCurveTo(56, fy + 5, 56, fy - 4); g.fill(); g.fillStyle = C.card[1]; g.beginPath(); g.arc(66, fy - 4, 4, 0, 7); g.fill();
+      g.fillStyle = C.sub; g.font = `500 26px ${FONT}`; g.fillText('다음 정류장', 90, fy + 1); g.fillStyle = C.ink; g.font = `700 28px ${FONT}`; g.fillText(ROUTE.stops[ROUTE.here + 1], 230, fy + 1);
+      g.fillStyle = C.etaBg; rrect(g, 372, fy - 25, 122, 50, 25); g.fill(); g.fillStyle = C.eta; g.font = `700 25px ${FONT}`; g.textAlign = 'center'; g.fillText(st.eta, 433, fy + 1); g.textAlign = 'left'; }
+    g.fillStyle = C.dim; g.font = `500 17px ${FONT}`; g.textAlign = 'center'; g.fillText('시연용 예시 정보', W / 2, 1151); g.textAlign = 'left';
+    }
+    /* ③ 화면: 바탕 → 지나온 구간 → 정류장·카드 → 버스 표시 → 큰 글자와 진행 막대 */
+    use(pScr[k].g, false); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(base.c, 0, 0); g.setTransform(SS, 0, 0, SS, 0, 0);
+    /* 노선: 위가 앞으로 갈 정류장. 버스가 지나온 구간은 진하게, 다음 정류장까지는 옅게 */
+    g.lineWidth = 8; g.globalAlpha = 0.5; g.strokeStyle = C.line; g.beginPath(); g.moveTo(x, yBus); g.lineTo(x, yS[3]); g.stroke(); g.globalAlpha = 1;
+    glow('rgba(42,168,255,0.9)', 12); g.beginPath(); g.moveTo(x, yS[0]); g.lineTo(x, yBus); g.stroke(); noGlow();
+    g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(over.c, 0, 0); g.setTransform(SS, 0, 0, SS, 0, 0);
     /* 버스의 현재 위치: 노선 위를 움직이는 버스 표시. 위치가 갱신되는 순간 물결이 한 번 퍼진다 */
     { if (st.rip > 0 && st.rip < 1) { g.globalAlpha = (1 - st.rip) * 0.8; g.strokeStyle = C.acc2; g.lineWidth = 4; g.beginPath(); g.arc(x, yBus, 38 + 46 * st.rip, 0, 7); g.stroke(); g.globalAlpha = 1; }
       g.fillStyle = dark ? 'rgba(70,192,255,0.26)' : 'rgba(21,122,230,0.16)'; g.beginPath(); g.arc(x, yBus, 49, 0, 7); g.fill();
@@ -269,26 +300,14 @@ export function buildStop(THREE, scene, STOP) {
       g.fillStyle = C.ring; g.beginPath(); g.arc(x, yBus, 36, 0, 7); g.fill(); noGlow();
       const mg = g.createLinearGradient(0, yBus - 28, 0, yBus + 28); mg.addColorStop(0, C.acc2); mg.addColorStop(1, C.acc); g.fillStyle = mg; g.beginPath(); g.arc(x, yBus, 28, 0, 7); g.fill();
       busIcon(g, x, yBus + 3, 0.8, '#ffffff', C.acc); }
-    /* 도착 카드: 노선·행선 → 도착 상태(가장 크게) → 다음 정류장과 예정 시간 */
-    { const y = 750, h = 382, cg = g.createLinearGradient(0, y, 0, y + h); cg.addColorStop(0, C.card[0]); cg.addColorStop(1, C.card[1]); g.fillStyle = cg;
-      if (dark) glow('rgba(50,150,255,0.5)', 22); else { g.shadowColor = 'rgba(30,70,130,0.2)'; g.shadowBlur = 30 * SS; g.shadowOffsetY = 10 * SS; }
-      rrect(g, 27, y, W - 54, h, 32); g.fill(); noGlow(); g.lineWidth = 2.5; g.strokeStyle = C.cardLine; g.stroke();
-      g.fillStyle = C.acc; rrect(g, 52, y + 24, 54, 54, 14); g.fill(); busIcon(g, 79, y + 54, 0.9, '#ffffff', C.acc);
-      g.fillStyle = C.ink; g.font = `700 29px ${FONT}`; g.fillText(`${ROUTE.no}번 · ${ROUTE.dest}`, 122, y + 52);
-      g.fillStyle = C.okBg; rrect(g, 378, y + 29, 118, 46, 23); g.fill(); g.fillStyle = C.ok; g.font = `700 22px ${FONT}`; g.fillText('운행 중', 395, y + 53); glow(C.ok, 10); g.beginPath(); g.arc(477, y + 52, 5.5, 0, 7); g.fill(); noGlow();
-      g.fillStyle = C.div; g.fillRect(52, y + 98, W - 104, 2); g.fillRect(52, y + 292, W - 104, 2);
+    /* 도착 상태(가장 크게)와 이 정류장까지의 진행 */
+    {
       const here = ROUTE.stops[ROUTE.here], A = { label: `${here} 도착까지`, big: '곧 도착', col: C.soon }, B = st.phase === 2 ? { label: `${here}에서`, big: '출발', col: C.soon } : { label: `${here}에`, big: '도착', col: C.arrive };
       for (const [v, a] of [[A, 1 - st.sw], [B, st.sw]]) { if (a < 0.01) continue; g.globalAlpha = a;
         g.fillStyle = C.sub; g.font = `500 26px ${FONT}`; g.fillText(v.label, 52, y + 140);
         g.fillStyle = v.col; g.font = `700 78px ${FONT}`; glow(v.col, 18); g.fillText(v.big, 48, y + 206); noGlow(); }
       g.globalAlpha = 1;
-      const pc = st.sw > 0.5 ? B.col : A.col; g.fillStyle = C.track; rrect(g, 52, y + 260, 250, 8, 4); g.fill(); g.fillStyle = pc; glow(pc, 10); rrect(g, 52, y + 260, Math.max(8, 250 * st.prog), 8, 4); g.fill(); noGlow();
-      if (busImg) { const bw = 196, bh = bw * busImg.height / busImg.width; g.shadowColor = dark ? 'rgba(60,160,255,0.55)' : 'rgba(30,70,130,0.22)'; g.shadowBlur = (dark ? 20 : 14) * SS; g.shadowOffsetY = (dark ? 0 : 6) * SS; g.drawImage(busImg, 412 - bw / 2, y + 192 - bh / 2, bw, bh); noGlow(); }   // 이 페이지의 3D 버스를 찍은 그림
-      else busArt(g, 408, y + 186, C, dark);
-      const fy = y + 338; g.fillStyle = C.acc; g.beginPath(); g.arc(66, fy - 4, 10, Math.PI, 0); g.quadraticCurveTo(76, fy + 5, 66, fy + 14); g.quadraticCurveTo(56, fy + 5, 56, fy - 4); g.fill(); g.fillStyle = C.card[1]; g.beginPath(); g.arc(66, fy - 4, 4, 0, 7); g.fill();
-      g.fillStyle = C.sub; g.font = `500 26px ${FONT}`; g.fillText('다음 정류장', 90, fy + 1); g.fillStyle = C.ink; g.font = `700 28px ${FONT}`; g.fillText(ROUTE.stops[ROUTE.here + 1], 230, fy + 1);
-      g.fillStyle = C.etaBg; rrect(g, 372, fy - 25, 122, 50, 25); g.fill(); g.fillStyle = C.eta; g.font = `700 25px ${FONT}`; g.textAlign = 'center'; g.fillText(st.eta, 433, fy + 1); g.textAlign = 'left'; }
-    g.fillStyle = C.dim; g.font = `500 17px ${FONT}`; g.textAlign = 'center'; g.fillText('시연용 예시 정보', W / 2, 1151); g.textAlign = 'left';
+      const pc = st.sw > 0.5 ? B.col : A.col; g.fillStyle = pc; glow(pc, 10); rrect(g, 52, y + 260, Math.max(8, 250 * st.prog), 8, 4); g.fill(); noGlow(); }
     pScr[k].t.needsUpdate = true;
   }
 
@@ -334,9 +353,9 @@ export function buildStop(THREE, scene, STOP) {
     get fxState() { return fx.map((f) => ({ u: +f.u.toFixed(3), on: f.on, done: f.done })); },   // 확인용: 두 전달의 진행 상태
     get keys() { return [bitKey, phone.visible ? phoneKey : '']; },   // 확인용: 두 화면의 현재 상태(스마트폰이 없을 때는 빈 값)
     /** 화면 속 문구는 글꼴이 준비된 뒤 다시 그린다 */
-    redraw() { bitKey = phoneKey = ''; drawn[0] = drawn[1] = ''; },
+    redraw() { bitKey = phoneKey = ''; drawn[0] = drawn[1] = ''; for (const l of [...pBase, ...pOver]) l.key = null; },
     /** 도착 카드에 넣을 버스 그림(이 페이지의 3D 버스를 찍은 캔버스). 없으면 간단한 그림을 쓴다 */
-    setBusImage(img) { busImg = img; drawn[0] = drawn[1] = ''; },
+    setBusImage(img) { busImg = img; drawn[0] = drawn[1] = ''; for (const l of pOver) l.key = null; },
     /**
      * @param s { g(진행률), time, reduce(동작 줄이기), node(정보 노드의 위치, 세계 좌표), nodeR(노드 반지름 m), dist, px,
      *            camera, slot: { nx, ny(화면 속 자리 -1~1), size(화면 높이에서 차지하는 비율), side(빛이 닿는 테두리: -1 왼쪽, 0 위쪽) } }

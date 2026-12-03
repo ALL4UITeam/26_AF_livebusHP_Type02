@@ -264,13 +264,16 @@ function start() {
           gl_FragColor = vec4(col * (1.0 - uDim * (0.3 + 0.7 * v)), 1.0); }` })); out.frustumCulled = false; outScene.add(out); }
   const updateCopy = setupCopy();
 
-  let W = 1, H = 1, dprCap = mobile ? 1.5 : 2, dpr = 1;
+  /* 그리는 화소 수. 화소 배율이 1 을 넘는 화면에서는 PX_MAX 안쪽으로만 그리고(캔버스는 화면 크기로 늘어난다),
+     그래도 프레임이 밀리는 기기에서는 quality 를 단계로 낮춘다(아래 frame 의 tune). 문구·내비게이션 같은 HTML 은 영향을 받지 않는다 */
+  const PX_MAX = mobile ? 1.7e6 : 2.6e6, dprCap = mobile ? 1.5 : 2;
+  let W = 1, H = 1, dpr = 1, quality = 1;
   /* BIS 문구가 차지하는 자리(글자 기준): 가운데에 서는 스마트폰이 문구를 덮지 않게 하고, 노드의 표지를 왼쪽에 둘 수 있는지 볼 때 쓴다 */
   const bisCopy = document.querySelector('.copy[data-scene="4"]'), copyBox = { right: 0, top: 0, bottom: 0, railTop: 1e9 }, rail = $('.rail');
   const measureCopy = () => { if (!bisCopy) return; const sr = stage.getBoundingClientRect(), rg = document.createRange(); let r = 0, t = 1e9, b = 0;
     bisCopy.querySelectorAll('.copy__name, .copy__head, .copy__desc').forEach((el) => { rg.selectNodeContents(el); for (const q of rg.getClientRects()) { if (q.width < 1) continue; r = Math.max(r, q.right - sr.left); t = Math.min(t, q.top - sr.top); b = Math.max(b, q.bottom - sr.top); } });
     copyBox.right = r; copyBox.top = t; copyBox.bottom = b; copyBox.railTop = rail ? rail.getBoundingClientRect().top - sr.top : 1e9; };
-  const resize = () => { W = stage.clientWidth; H = stage.clientHeight; dpr = Math.min(window.devicePixelRatio || 1, dprCap); renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
+  const resize = () => { W = stage.clientWidth; H = stage.clientHeight; dpr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, dprCap, Math.max(1, Math.sqrt(PX_MAX / Math.max(1, W * H)))) * quality); renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
     blurRT.setSize(Math.max(4, Math.round(W * dpr)), Math.max(4, Math.round(H * dpr))); blurRT2.setSize(Math.max(4, Math.round(W * dpr * 0.5)), Math.max(4, Math.round(H * dpr * 0.5))); blurRT3.setSize(Math.max(4, Math.round(W * dpr * 0.5)), Math.max(4, Math.round(H * dpr * 0.5))); blurU.uPx.value.set(1 / Math.max(1, W), 1 / Math.max(1, H)); measureCopy(); };
   new ResizeObserver(resize).observe(stage); resize();
   document.fonts?.ready.then(() => { stop.redraw(); bus.setSign(); measureCopy(); });
@@ -370,15 +373,25 @@ function start() {
       sel.pinned = e.pointerType === 'touch' ? (onBus ? !sel.pinned : false) : onBus ? sel.pinned : false;
     }, { passive: true });
   }
-  let last = performance.now(), born = 0, time = 0, slow = 0, frames = 0, fade = 1, fadeTarget = 1, cursorAmt = 0;
+  let last = performance.now(), born = 0, time = 0, frames = 0, fade = 1, fadeTarget = 1, cursorAmt = 0;
+  const tune = { t: 0, n: 0, skip: 0, trial: null, fail: 0, off: false };                    // 느린 기기에서 화소 수를 낮추는 판단
   let railDim = false;
 
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const rawMs = now - last, dt = Math.min(0.05, rawMs / 1000); last = now;
     if (!born) born = now;                                                                  // 오프닝의 시계는 첫 장면이 그려지는 순간부터 간다
     const sec = playOpening ? (window.__JOURNEY_SEC ?? (now - born) / 1000) : 99;           // __JOURNEY_SEC: 오프닝의 한 순간을 멈춰서 확인할 때
     time += reduce ? 0 : dt;
-    if (sec > 4 && dprCap > 1 && window.__JOURNEY_LOCK !== true) { slow = dt > 0.026 ? slow + dt : Math.max(0, slow - dt * 0.5); if (slow > 1.2) { dprCap = Math.max(1, dprCap - 0.5); slow = 0; resize(); } }
+    /* 느린 기기: 1.5초 동안의 평균 프레임 시간이 21ms(초당 약 48장)를 넘으면 그리는 화소 수를 한 단계 낮춘다(1 → 0.82 → 0.67 → 0.55).
+       낮춰도 나아지지 않으면 화소 수 때문이 아니므로 되돌리고, 두 번 그러면 더 시도하지 않는다. 창이 가려져 프레임이 띄엄띄엄 올 때(250ms 이상)는 세지 않는다 */
+    if (sec > 4 && !tune.off && !reduce && window.__JOURNEY_LOCK !== true) {
+      if (rawMs >= 250) { tune.t = tune.n = 0; }
+      else if (tune.skip > 0) tune.skip--;
+      else { tune.t += rawMs; tune.n++;
+        if (tune.t > 1500) { const avg = tune.t / tune.n; tune.t = tune.n = 0;
+          if (tune.trial) { if (avg > tune.trial.avg * 0.9) { quality = tune.trial.q; if (++tune.fail >= 2) tune.off = true; tune.skip = 8; resize(); } tune.trial = null; }
+          else if (avg > 21 && quality > 0.56) { tune.trial = { avg, q: quality }; quality = Math.max(0.55, quality * 0.82); tune.skip = 8; resize(); } } }
+    }
 
     /* 진행률. 동작 줄이기에서는 이동 없이 정해진 구도 사이를 짧은 페이드로 바꾼다 */
     if (reduce) {
@@ -498,11 +511,11 @@ function start() {
     /* 차량 내 단말기의 화면: 노선번호를 넣고(0.5~0.62) 운행 화면으로 넘어간다. 운행 화면의 값은 표지와 같은 상태다 */
     const status = busStatus(p);
     bus.cabin.setScreen(oq < 0.635 && p < OBE_SEG[1] ? { mode: 'input', typed: oq < 0.5 ? '' : oq < 0.56 ? ROUTE.no.slice(0, 1) : ROUTE.no }
-      : { mode: 'run', typed: ROUTE.no, state: status.state, next: status.next, seg: Math.round(status.seg * 40) / 40 });
+      : { mode: 'run', typed: ROUTE.no, state: status.state, next: status.next, seg: ow > 0.001 ? Math.round(status.seg * 40) / 40 : Math.round(status.seg * 4) / 4 });   // 카메라가 버스 밖에 있는 동안에는 단말기 화면을 촘촘히 다시 그리지 않는다
 
     /* 그리기: 스마트폰이 올라와 있으면 배경을 흐리게 깔고 그 위에 또렷한 것만 다시 그린다 */
     const blurK = reduce ? (stop.phone.visible ? 1 : 0) : smooth(TL.phoneIn[0], TL.phoneIn[1], p) * (1 - smooth(TL.phoneOut[0], TL.phoneOut[1], p));
-    dbg.blurK = blurK; dbg.oq = oq; dbg.ow = ow; dbg.scene = railNow; dbg.stage = stg; dbg.slot = slot;
+    dbg.blurK = blurK; dbg.dpr = dpr; dbg.quality = quality; dbg.oq = oq; dbg.ow = ow; dbg.scene = railNow; dbg.stage = stg; dbg.slot = slot;
     if (blurK > 0.004 && stop.phone.visible) {
       camera.layers.set(0); renderer.setRenderTarget(blurRT); renderer.render(scene, camera);
       const blurPx = blurK * lerp(15, 10, narrow) * clamp(H / 900, 0.8, 1.6);
@@ -576,8 +589,21 @@ function start() {
     const out = document.createElement('canvas'); out.width = x1 - x0 + 13; out.height = y1 - y0 + 13; out.getContext('2d').drawImage(cv, x0 - 6, y0 - 6, out.width, out.height, 0, 0, out.width, out.height);
     stop.setBusImage(out); dbg.busImage = [out.width, out.height];
   } catch (err) { console.warn('버스 그림을 만들지 못해 간단한 그림을 씁니다.', err); } };
-  cabinModel.then(snapBus);
-  Promise.race([cabinModel, new Promise((res) => setTimeout(res, 2500))]).then(() => requestAnimationFrame(frame));
+  /* 미리 그려 두기: 장면에 처음 나오는 물건(실내, 정류장, 스마트폰, 노드, 배경 흐림)의 shader 를 그때 가서 만들면 그 프레임이 수십~백여 ms 멈춘다.
+     첫 장면을 그리기 전(가운데 로고가 보이는 동안)에 숨겨 둔 것까지 모두 켜고 화면 밖 그림판에 한 번 그려서, shader·텍스처·도형을 미리 올려 둔다 */
+  let warmed = false;
+  const warmUp = () => { try {
+    const hid = [], cull = [], mask = camera.layers.mask;
+    scene.traverse((o) => { if (!o.visible) { hid.push(o); o.visible = true; } if (o.frustumCulled) { cull.push(o); o.frustumCulled = false; } });
+    camera.layers.enableAll(); renderer.setRenderTarget(blurRT); renderer.render(scene, camera);
+    blurU.tMap.value = blurRT.texture; renderer.setRenderTarget(blurRT2); renderer.render(blurScene, blurCam);
+    renderer.setRenderTarget(blurRT2); renderer.render(outScene, blurCam);
+    renderer.setRenderTarget(null); camera.layers.mask = mask;
+    for (const o of hid) o.visible = false; for (const o of cull) o.frustumCulled = true;
+    dbg.warmed = renderer.info.programs.length;
+  } catch (err) { console.warn('미리 그려 두지 못했습니다(장면에 처음 들어설 때 잠깐 멈출 수 있습니다).', err); } };
+  cabinModel.then(() => { snapBus(); if (warmed) warmUp(); });                              // 실내 모델이 늦게 온 경우: 온 직후에 한 번 더(OBE 장면에 들어설 때 멈추지 않게)
+  Promise.race([cabinModel, new Promise((res) => setTimeout(res, 2500))]).then(() => { warmUp(); warmed = true; requestAnimationFrame(frame); });
   const dbg = { blurK: 0, oq: 0, ow: 0, scene: 0, stage: null };
   window.__journey = { dbg, obeAt, cabinModel, stop, inquiry, G, TL, OBE_SEG, STOPS, goStop, stepBy, seek(v) { play = null; jumpTo = null; fadeTarget = 1; pTarget = clamp(v, 0, G); p = reduce ? nearest(pTarget) : pTarget; }, get stopNow() { return stopNow; }, get playing() { return !!play || jumpTo !== null || fade < 0.999; }, get rate() { return play ? play.rate : 0; }, transferU, busStatus, sel, nodeAt, playOpening, minGap: world.minGap, get p() { return p; }, get frames() { return frames; }, get dist() { return distanceAt(p); }, set born(v) { born = v; }, bus, camera, renderer, signal };
 }
