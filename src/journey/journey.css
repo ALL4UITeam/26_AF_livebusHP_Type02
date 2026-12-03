@@ -128,11 +128,14 @@ html.is-step .stage { touch-action: pinch-zoom; }
 
 /* 불러오는 동안: 검정 화면 정중앙의 로고(받은 SVG 그대로, 색과 비율을 바꾸지 않는다)와 그 아래의 가는 선.
    선은 로고 상자 밖에 띄워 두어 로고의 보이는 형태가 화면 한가운데에 온다 */
-.loader { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: var(--black); transition: opacity 0.18s, visibility 0s 0.18s; }
+.loader { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: var(--black); transition: opacity 0.35s, visibility 0s 0.35s; }
 .loader__in { position: relative; line-height: 0; }
 .loader__logo { display: block; width: clamp(200px, 24vw, 340px); max-width: 72vw; height: auto; }
-.loader i { position: absolute; left: 50%; top: calc(100% + 20px); width: 150px; height: 1px; margin-left: -75px; background: linear-gradient(90deg, transparent, var(--cyan), transparent); background-size: 60% 100%; background-repeat: no-repeat; animation: load 1.1s linear infinite; }
-@keyframes load { from { background-position: -80% 0; } to { background-position: 180% 0; } }
+/* 진행 막대와 숫자: 실제로 받은 만큼 찬다(main.js 의 load). 숫자는 서체를 받기 전에도 모양이 바뀌지 않게 기기의 고정폭 서체를 쓴다 */
+.loader__bar { position: absolute; left: 0; right: 0; top: calc(100% + 26px); height: 1px; background: rgba(150, 195, 255, 0.18); }
+.loader__bar i { position: absolute; inset: 0; background: var(--cyan); box-shadow: 0 0 10px rgba(70, 207, 255, 0.7); transform: scaleX(0); transform-origin: 0 50%; }
+.loader__num { position: absolute; right: 0; top: calc(100% + 40px); font: 600 12px/1 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; letter-spacing: 0.14em; color: rgba(238, 246, 255, 0.6); font-variant-numeric: tabular-nums; }
+.loader__num b { font-weight: 600; color: var(--ink); }
 .is-ready .loader { opacity: 0; visibility: hidden; }
 
 /* WebGL 을 쓸 수 없을 때: 대표 이미지와 문구 */
@@ -164,6 +167,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 }
 @media (prefers-reduced-motion: reduce) {
   .copy.is-on .ch, .copy.is-on .copy__name, .copy.is-on .copy__desc { transition: opacity 0.3s; transform: none; }
-  .scroll-hint::after, .loader i { animation: none; }
+  .scroll-hint::after { animation: none; }
   .node-tag, .node-tag__bar i { transition: none; }
 }

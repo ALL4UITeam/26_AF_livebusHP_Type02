@@ -14,6 +14,7 @@
 import { installGLTFLoader } from './vendor/gltf-loader.r128.js';
 
 const CABIN_URL = new URL('./bus-cabin.glb', import.meta.url).href;
+const CABIN_BYTES = 1.58e6;                                // bus-cabin.glb 의 크기(어림). 로딩 화면의 진행률을 셀 때, 서버가 전체 크기를 알려 주지 않으면 쓴다
 const FONT = '"Freesentation", "Pretendard Variable", Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
 /** 단말기의 자리(차체 기준): 핸들 오른쪽 봉에 달려 운전자를 본다 */
 export const OBE = { x: 4.02, y: 1.5, z: -0.04, nx: -0.94, ny: 0.12, nz: -0.3 };
@@ -159,7 +160,7 @@ export function buildCabin(THREE, group, inject, { YB }) {
      * 실내 모델(GLB)을 불러온다. 성공하면 코드로 만든 실내를 숨기고 모델을 쓴다. 실패하면 그대로 둔다(화면은 계속 동작한다).
      * @returns Promise<boolean> 모델을 쓰게 되었는가
      */
-    loadModel() {
+    loadModel(onProgress) {                                                               // onProgress(0~1): 받은 정도. 압축해 보내는 서버는 전체 크기를 알려 주지 않으므로 그때는 CABIN_BYTES 로 어림한다
       return new Promise((resolve) => {
         try {
           const Loader = installGLTFLoader(THREE);
@@ -167,7 +168,7 @@ export function buildCabin(THREE, group, inject, { YB }) {
             gltf.scene.traverse((o) => { if (!o.isMesh) return; const map = o.material.map; if (map) { map.anisotropy = 8; }
               const m = inject(new THREE.MeshBasicMaterial({ map })); m.color.setScalar(BAKED_GAIN); baked.push(m); o.material = m; o.frustumCulled = false; });   // 조명 계산 없이 구운 색 그대로(모델에는 법선이 없다)
             root.add(gltf.scene); fallback.visible = false; model = true; resolve(true);
-          }, undefined, (err) => { console.warn('버스 실내 모델을 불러오지 못해 코드로 만든 실내를 씁니다.', err); resolve(false); });
+          }, (e) => { if (onProgress && e && e.loaded) onProgress(Math.min(1, e.loaded / (e.lengthComputable && e.total ? e.total : CABIN_BYTES))); }, (err) => { console.warn('버스 실내 모델을 불러오지 못해 코드로 만든 실내를 씁니다.', err); resolve(false); });
         } catch (err) { console.warn('버스 실내 모델을 불러오지 못해 코드로 만든 실내를 씁니다.', err); resolve(false); }
       });
     },

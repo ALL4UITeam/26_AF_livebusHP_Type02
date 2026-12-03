@@ -569,7 +569,10 @@ function start() {
     requestAnimationFrame(frame);
   }
   /* 버스 실내 모델을 기다렸다가 첫 장면을 그린다(그동안은 가운데 로고가 보인다). 2.5초 안에 오지 않으면 코드로 만든 실내로 먼저 시작하고, 모델은 도착하는 대로 바뀐다 */
-  const cabinModel = bus.cabin.loadModel();
+  /* 로딩 화면의 진행률: 실내 모델을 받은 정도(80%) + 서체(12%) + 미리 그려 두기(8%). 숫자와 막대는 그 값을 향해 고르게 따라간다(다 받아 둔 재방문에서는 0.4초쯤에 지나간다) */
+  const load = { model: 0, fonts: 0, warm: 0, shown: 0, last: 0 }, loadBar = $('.loader__bar i'), loadNum = $('.loader__num b');
+  const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+  const cabinModel = bus.cabin.loadModel((k) => { load.model = Math.max(load.model, k * 0.97); });
   /* 스마트폰의 도착 카드에 넣을 버스 그림: 이 페이지의 3D 버스를 한 번 찍어 둔다(실내 모델이 온 뒤). 실패하면 간단한 그림이 쓰인다 */
   const snapBus = () => { try {
     const w = 640, h = 320, rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true }); rt.texture.encoding = THREE.sRGBEncoding;
@@ -603,7 +606,19 @@ function start() {
     dbg.warmed = renderer.info.programs.length;
   } catch (err) { console.warn('미리 그려 두지 못했습니다(장면에 처음 들어설 때 잠깐 멈출 수 있습니다).', err); } };
   cabinModel.then(() => { snapBus(); if (warmed) warmUp(); });                              // 실내 모델이 늦게 온 경우: 온 직후에 한 번 더(OBE 장면에 들어설 때 멈추지 않게)
-  Promise.race([cabinModel, new Promise((res) => setTimeout(res, 2500))]).then(() => { warmUp(); warmed = true; requestAnimationFrame(frame); });
+  /* 모두 준비된 뒤에 첫 장면으로 넘어간다: 실내 모델(10초 안에 오지 않으면 코드로 만든 실내로 시작하고, 모델은 도착하는 대로 바뀐다), 서체(3초까지만 기다린다), 미리 그려 두기.
+     망이 끊겨도 로딩 화면에 갇히지 않는다 */
+  Promise.resolve(document.fonts?.ready).then(() => { load.fonts = 1; }); wait(3000).then(() => { load.fonts = 1; });
+  Promise.race([cabinModel, wait(10000)]).then(() => { load.model = 1; });
+  const tickLoad = (now) => {
+    const dtl = Math.min(0.05, (now - (load.last || now)) / 1000); load.last = now;
+    if (load.model === 1 && load.fonts === 1 && !load.warm && load.shown >= 0.915) { warmUp(); warmed = true; load.warm = 1; }   // 막대가 92% 에 닿은 뒤에 한다(이 일을 하는 동안에는 화면이 잠깐 멈춘다)
+    load.shown = Math.min(0.8 * load.model + 0.12 * load.fonts + 0.08 * load.warm, load.shown + dtl / 0.4);
+    if (loadBar) loadBar.style.transform = `scaleX(${load.shown.toFixed(3)})`;
+    if (loadNum) loadNum.textContent = String(Math.round(load.shown * 100)).padStart(2, '0');
+    if (load.warm && load.shown >= 0.999) { last = performance.now(); requestAnimationFrame(frame); } else requestAnimationFrame(tickLoad);
+  };
+  requestAnimationFrame(tickLoad);
   const dbg = { blurK: 0, oq: 0, ow: 0, scene: 0, stage: null };
   window.__journey = { dbg, obeAt, cabinModel, stop, inquiry, G, TL, OBE_SEG, STOPS, goStop, stepBy, seek(v) { play = null; jumpTo = null; fadeTarget = 1; pTarget = clamp(v, 0, G); p = reduce ? nearest(pTarget) : pTarget; }, get stopNow() { return stopNow; }, get playing() { return !!play || jumpTo !== null || fade < 0.999; }, get rate() { return play ? play.rate : 0; }, transferU, busStatus, sel, nodeAt, playOpening, minGap: world.minGap, get p() { return p; }, get frames() { return frames; }, get dist() { return distanceAt(p); }, set born(v) { born = v; }, bus, camera, renderer, signal };
 }
