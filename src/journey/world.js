@@ -42,7 +42,7 @@ const VERT = `varying vec3 vWp; varying vec3 vC;
     vC = vec3(1.0);
   #endif
     vec4 w = modelMatrix * p; vWp = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
-const COMMON = `varying vec3 vWp; varying vec3 vC; uniform vec4 uBus; uniform float uFog; uniform float uT; uniform vec2 uPulse; uniform float uFar; uniform float uNet;
+const COMMON = `varying vec3 vWp; varying vec3 vC; uniform vec4 uBus; uniform float uFog; uniform float uT; uniform vec2 uPulse; uniform float uFar; uniform float uNet; uniform float uSleep;
   const vec3 HAZE = vec3(0.009, 0.016, 0.033);
   float pulseK() { return exp(-pow((vWp.x - uPulse.x) / 7.0, 2.0)) * uPulse.y * step(abs(vWp.z + 1.75), 7.2) * step(vWp.y, 0.1); }
   float revK() { float d = length(vec2((vWp.x - uBus.x - uBus.z) * 0.6, vWp.z)); return (1.0 - smoothstep(uBus.y * 0.55, uBus.y, d)) * (1.0 - uBus.w * smoothstep(2.6, 5.0, vWp.y)); }
@@ -124,6 +124,7 @@ const B_FRAG = `varying vec3 vL; varying vec3 vN; varying vec3 vSize; varying ve
       vec3 litC = tint * inner * lvl * mix(0.95, 0.55, simple);
       litC = mix(litC, vec3(0.5, 0.68, 0.95) * 0.34 * (0.6 + 0.4 * inner), stair * (1.0 - lit)); lit = max(lit, stair);
       vec3 dark = vec3(0.012, 0.018, 0.034) + vec3(0.035, 0.06, 0.11) * pow(1.0 - vn0, 2.5) + vec3(0.03, 0.036, 0.05) * lamp;   // 꺼진 유리: 비스듬할수록 하늘빛이 비친다
+      lit *= smoothstep(uSleep - 0.05, uSleep, 0.02 + 0.96 * hash(vec2(room * 5.7 + fi * 3.3, seed * 77.0)));   // 오프닝: 창마다 제각각의 때에 불이 꺼진다(uSleep 0 = 모두 켜짐, 1 = 모두 꺼짐)
       vec3 gcol = mix(dark, litC, lit);
       if (ty > 2.5 && ty < 3.5) gcol = mix(dark * 1.25 + tone * 0.06, gcol, step(0.24, gq.y));              // 유리 외벽의 층 사이
       vec2 fm = vec2(0.06 / bw, 0.06 / fh);
@@ -138,7 +139,7 @@ const B_FRAG = `varying vec3 vL; varying vec3 vN; varying vec3 vSize; varying ve
         vec2 sgq = sq - par * 0.32 / vec2(bw, 1.0);
         float sOpen = rectM(sq, slo, shi, sw), sGlass = rectM(sgq, slo, shi, sw) * sOpen;
         float door = step(abs(bi - floor(hash(vec2(seed * 3.7, 1.0)) * nb)), 0.5);
-        float shop = step(0.28, hash(vec2(bi * 5.3, seed * 11.0))) * (1.0 - door), sWarm = step(0.5, hash(vec2(bi, seed * 23.0)));
+        float shop = step(0.28, hash(vec2(bi * 5.3, seed * 11.0))) * (1.0 - door) * smoothstep(uSleep - 0.05, uSleep, 0.02 + 0.96 * hash(vec2(bi * 9.1, seed * 3.0))), sWarm = step(0.5, hash(vec2(bi, seed * 23.0)));
         vec3 base = tone * mix(0.62, 1.12, band) * (1.0 - 0.45 * under) * (0.8 + 0.2 * smoothstep(0.0, 0.42, v));
         col = base * lamb * (0.82 + 1.6 * lamp);
         col = mix(col, base * (sgq.y > shi.y ? 0.4 : 0.7), clamp(sOpen - sGlass, 0.0, 1.0));
@@ -158,7 +159,7 @@ const B_FRAG = `varying vec3 vL; varying vec3 vN; varying vec3 vSize; varying ve
 export function buildWorld(THREE, scene, { mobile, bodyGeometry, path = [] }) {
   const R = rand(11);
   RES.value = new THREE.Vector2(1280, 720);
-  const U = { uBus: { value: new THREE.Vector4(0, 0, 0, 0) }, uFog: { value: 0.0012 }, uT: { value: 0 }, uFar: { value: 0 }, uNet: { value: 0 }, uPx: { value: 1 }, uPulse: { value: new THREE.Vector2(0, 0) }, uDet: { value: mobile ? 0.6 : 1 } };
+  const U = { uBus: { value: new THREE.Vector4(0, 0, 0, 0) }, uFog: { value: 0.0012 }, uT: { value: 0 }, uFar: { value: 0 }, uNet: { value: 0 }, uPx: { value: 1 }, uPulse: { value: new THREE.Vector2(0, 0) }, uDet: { value: mobile ? 0.6 : 1 }, uSleep: { value: 0 } };
   const mat = (frag, extra = {}, opts = {}) => new THREE.ShaderMaterial({ uniforms: { ...U, ...extra }, vertexShader: VERT, fragmentShader: COMMON + frag, extensions: { derivatives: true }, ...opts });
   /* 가로등 빛을 받는 면. pave: 0 없음, 1 아스팔트(옅은 얼룩), 2 인도(0.6m 포장 줄눈) */
   const surf = (r, g, b, shade = 0.45, pave = 0) => mat(`uniform vec3 uCol; uniform float uSh; uniform float uPave;
@@ -385,19 +386,25 @@ export function buildWorld(THREE, scene, { mobile, bodyGeometry, path = [] }) {
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(15.5, 5.6), new THREE.MeshBasicMaterial({ map: radial(THREE, [[0, 'rgba(0,0,0,1)'], [0.5, 'rgba(0,0,0,0.92)'], [0.78, 'rgba(0,0,0,0.4)'], [1, 'rgba(0,0,0,0)']]), transparent: true, depthWrite: false })); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; shadow.renderOrder = 2; scene.add(shadow);
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(44, 30), new THREE.MeshBasicMaterial({ map: radial(THREE, [[0, 'rgba(70,112,180,0.2)'], [0.4, 'rgba(34,62,112,0.09)'], [1, 'rgba(0,0,0,0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); pool.rotation.x = -Math.PI / 2; pool.position.y = 0.022; pool.renderOrder = 1; scene.add(pool);
   const bc = document.createElement('canvas'); bc.width = 256; bc.height = 128; const bg = bc.getContext('2d');
-  for (const [cy, a] of [[40, 0.9], [88, 0.9]]) { const g2 = bg.createRadialGradient(18, cy, 2, 120, cy, 130); g2.addColorStop(0, `rgba(190,220,255,${a})`); g2.addColorStop(0.35, 'rgba(90,140,220,0.3)'); g2.addColorStop(1, 'rgba(0,0,0,0)'); bg.globalCompositeOperation = 'lighter'; bg.fillStyle = g2; bg.fillRect(0, 0, 256, 128); }
-  const beam = new THREE.Mesh(new THREE.PlaneGeometry(34, 7.4), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(bc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 })); beam.rotation.x = -Math.PI / 2; beam.position.y = 0.026; beam.renderOrder = 1; scene.add(beam);
+  /* 두 전조등에서 앞으로 퍼지는 빛. 그림의 가장자리에 닿기 전에 모두 사라지게 그린다(위에서 내려다봐도 네모난 경계가 보이지 않게, 2026-12-15) */
+  bg.globalCompositeOperation = 'lighter';
+  for (const cy of [54, 74]) { bg.save(); bg.translate(12, cy); bg.scale(1, 0.34); const g2 = bg.createRadialGradient(0, 0, 2, 96, 0, 142); g2.addColorStop(0, 'rgba(190,220,255,0.9)'); g2.addColorStop(0.3, 'rgba(100,150,225,0.34)'); g2.addColorStop(0.7, 'rgba(60,100,180,0.08)'); g2.addColorStop(1, 'rgba(0,0,0,0)'); bg.fillStyle = g2; bg.fillRect(-12, -200, 256, 400); bg.restore(); }
+  bg.globalCompositeOperation = 'destination-in';
+  { const mv = bg.createLinearGradient(0, 0, 0, 128); for (const [t, a] of [[0, 0], [0.12, 0.12], [0.3, 0.7], [0.5, 1], [0.7, 0.7], [0.88, 0.12], [1, 0]]) mv.addColorStop(t, `rgba(0,0,0,${a})`); bg.fillStyle = mv; bg.fillRect(0, 0, 256, 128);
+    const mh = bg.createLinearGradient(0, 0, 256, 0); for (const [t, a] of [[0, 0], [0.04, 1], [0.6, 0.8], [0.85, 0.3], [1, 0]]) mh.addColorStop(t, `rgba(0,0,0,${a})`); bg.fillStyle = mh; bg.fillRect(0, 0, 256, 128); }
+  bg.globalCompositeOperation = 'source-over';
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(36, 10.6), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(bc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 })); beam.rotation.x = -Math.PI / 2; beam.position.y = 0.026; beam.renderOrder = 1; scene.add(beam);
 
   const yAxis = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), gs = new THREE.Vector3(9.4, 1.1, 0.02), sm = (a, b, x) => smooth(a, b, x);
   /**
    * @param s { busX, busZ, dist, time, reveal(열린 반경 m), ahead, low, far, net, sig, head, pulseX·pulse, px, res([가로, 세로] px), routeK(선택 노선의 밝기), aheadK(앞쪽 노선), ping(위치 갱신 때 구간이 밝아지는 정도) }
    */
   world.update = (s) => {
-    U.uBus.value.set(s.busX, s.reveal, s.ahead, s.low || 0); U.uT.value = s.time; U.uFar.value = s.far; U.uNet.value = s.net; U.uPx.value = s.px; U.uPulse.value.set(s.pulseX || 0, s.pulse || 0); U.uFog.value = 0.001 + 0.0013 * s.far;
+    U.uBus.value.set(s.busX, s.reveal, s.ahead, s.low || 0); U.uT.value = s.time; U.uSleep.value = s.sleep || 0; U.uFar.value = s.far; U.uNet.value = s.net; U.uPx.value = s.px; U.uPulse.value.set(s.pulseX || 0, s.pulse || 0); U.uFog.value = 0.001 + 0.0013 * s.far;
     if (s.res) RES.value.set(s.res[0], s.res[1]);
     const bz = s.busZ || 0, revAt = (x, z) => 1 - sm(s.reveal * 0.55, s.reveal, Math.hypot((x - s.busX - s.ahead) * 0.6, z));
     shadow.position.set(s.busX, 0.03, bz); pool.position.set(s.busX, 0.022, bz); pool.material.opacity = 1 - 0.5 * s.net;
-    beam.position.set(s.busX + 5.3 + 17, 0.026, bz); beam.material.opacity = 0.85 * s.head;
+    beam.position.set(s.busX + 5.25 + 18, 0.026, bz); beam.material.opacity = 0.85 * s.head;
     lanes.forEach((l, i) => {
       at(l, s.dist, pa); const dx = l.b[0] - l.a[0], dz = l.b[1] - l.a[1], yaw = Math.atan2(-dz, dx);
       q.setFromAxisAngle(yAxis, yaw); m4.compose(v3.set(pa[0], 0, pa[1]), q, one); oBody.setMatrixAt(i, m4);

@@ -1,6 +1,6 @@
 /**
  * 주인공 버스. 형태는 2026-11-26 모델이고, 2026-12-01 의 수정 요청으로 색·유리·실내·전광판을 바꿨다:
- * 밝은 청색 도장, 실제로 비치는 유리, 실내 모델(좌석·기둥·천장등·운전석·차량 내 단말기: cabin.js), 서비스 이름 LIVEBUS 가 나오는 앞 전광판과 번호판.
+ * 밝은 청색 도장, 실제로 비치는 유리, 실내 모델(좌석·기둥·천장등·운전석: cabin.js), 서비스 이름 LIVEBUS 가 나오는 앞 전광판과 번호판.
  * 한국형 저상 시내버스 참고 그림 두 장(전면·후면 3/4)의 비례와 구성을 옮겼다.
  *
  * 기준: 단위 1 = 1m. 원점은 차체 한가운데의 노면(y = 0). 앞 +x, 위 +y, 오른쪽(문 쪽) +z.
@@ -109,7 +109,7 @@ const leaves = ([u0, u1]) => { const m = (u0 + u1) / 2; return [rect(u0 + 0.06, 
 
 const LIVERY_HEAD = `
 varying vec3 vLp; varying vec3 vLn; varying float vU;
-uniform vec3 uCamL; uniform vec3 uAccent; uniform vec3 uDrl; uniform vec3 uTail; uniform float uCabin; uniform float uInside;
+uniform vec3 uCamL; uniform vec3 uAccent; uniform vec3 uDrl; uniform vec3 uTail; uniform float uCabin; uniform float uInside; uniform vec2 uFlow;
 float sdB(vec2 p, vec2 c, vec2 h, float r) { vec2 d = abs(p - c) - h + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
 float sdS(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
 float lineM(float d, float hw, float w) { return (1.0 - smoothstep(hw - w, hw + w, d)) * min(1.0, hw / w + 0.3); }
@@ -165,7 +165,8 @@ function liveryMain() {
   float matte = max(max(1.0 - smoothstep(0.385, 0.395, p.y), grille), max(seam, FILL(dPlate)));
 
   /* 빛나는 선: 지붕 가장자리의 시안, 앞면의 가는 선, 뒷면 가운데의 세 줄, 주간등, 위쪽 표시등 */
-  float acc = lineM(${accentSide}, 0.011, w);
+  float dAcc = ${accentSide}, acc = lineM(dAcc, 0.011, w);
+  float flow = exp(-pow((p.x - uFlow.x) / 0.8, 2.0)) * uFlow.y;                                   // 강조선을 따라 뒤에서 앞으로 흐르는 빛(main.js 의 FX.flow)
   acc = max(acc, lineM(${chain([[5.06, 1.0], [5.5, 0.965], [UF, 0.965]])}, 0.008, w));
   { float zb = p.x - ${f(UR)}; float wv = min(abs(p.y - 1.2), min(abs(p.y - 1.28), abs(p.y - 1.36)));
     acc = max(acc, lineM(wv, 0.006, w) * (1.0 - smoothstep(0.4, 0.62, zb)) * 0.7); }
@@ -192,7 +193,7 @@ function liveryMain() {
     lvA = mix(1.0, mix(0.34, 0.8, fr), glass * (1.0 - seam));
     /* 불 켜진 실내의 따뜻한 빛이 유리에 어린다(밖에서 볼 때 창이 밝게 읽힌다). 앞유리는 운전석이라 약하게 */
     lvE += vec3(1.0, 0.79, 0.54) * 0.085 * uCabin * glass * (1.0 - seam) * (1.0 - fr) * (vU > ${f(XF0 + 0.08)} ? 0.4 : 1.0); }
-  lvE += uAccent * acc * 1.35 + uDrl * drl * 1.2 + uTail * tailM * 3.0;
+  lvE += uAccent * (acc * (1.35 + 4.2 * flow) + flow * 0.55 * exp(-dAcc / 0.045) * step(1.3, p.y)) + uDrl * drl * 1.2 + uTail * tailM * 3.0;
   /* 안쪽 면(실내에서 보이는 벽·천장·바닥): 밝은 회색 내장재. 유리 자리는 그대로 비친다 */
   if (!gl_FrontFacing) {
     float fl = 1.0 - smoothstep(0.34, 0.4, vLp.y), cl = smoothstep(2.9, 3.05, vLp.y);
@@ -212,7 +213,7 @@ function liveryMain() {
 
 export function buildBus(THREE, shared) {
   const group = new THREE.Group();
-  const uni = { uCamL: { value: new THREE.Vector3(20, 3, 12) }, uAccent: { value: null }, uDrl: { value: null }, uTail: { value: null }, uCabin: { value: 1 }, uInside: { value: 0 } };   // uCabin: 실내등의 밝기
+  const uni = { uCamL: { value: new THREE.Vector3(20, 3, 12) }, uAccent: { value: null }, uDrl: { value: null }, uTail: { value: null }, uCabin: { value: 1 }, uInside: { value: 0 }, uFlow: { value: new THREE.Vector2(0, 0) } };   // uCabin: 실내등의 밝기
 
   /* 재질에 공통으로 넣는 것: 오프닝의 '빛이 지나간 곳부터 밝아짐', 가로등 빛, 커서가 닿은 작은 영역의 약한 반사광. 차체에는 도색(livery)도 넣는다 */
   const inject = (mat, livery = false) => {
@@ -251,7 +252,7 @@ export function buildBus(THREE, shared) {
     lamp: new THREE.MeshBasicMaterial({ color: 0x000000 }),
     drl: new THREE.MeshBasicMaterial({ color: 0x000000 }),
     tail: new THREE.MeshBasicMaterial({ color: 0x1c0204 }),
-    amber: new THREE.MeshBasicMaterial({ color: 0x4a2203 }),
+    amberR: new THREE.MeshBasicMaterial({ color: 0x4a2203 }), amberL: new THREE.MeshBasicMaterial({ color: 0x4a2203 }),   // 방향지시등: 문 쪽(+z)과 운전석 쪽을 따로 켠다
     reverse: new THREE.MeshBasicMaterial({ color: 0x1b2026 }),
   };
   uni.uAccent.value = M.cyan.color; uni.uDrl.value = M.drl.color; uni.uTail.value = M.tail.color;   // 밝기는 main.js 가 재질의 색으로 조절한다
@@ -333,11 +334,13 @@ export function buildBus(THREE, shared) {
   const hc = document.createElement('canvas'); hc.width = hc.height = 128; const hcg = hc.getContext('2d');
   const hgr = hcg.createRadialGradient(64, 64, 0, 64, 64, 64); hgr.addColorStop(0, 'rgba(190,225,255,0.85)'); hgr.addColorStop(0.25, 'rgba(110,170,255,0.3)'); hgr.addColorStop(0.6, 'rgba(60,120,230,0.08)'); hgr.addColorStop(1, 'rgba(0,0,0,0)');
   hcg.fillStyle = hgr; hcg.fillRect(0, 0, 128, 128);
-  const halo = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(hc), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const haloTex = new THREE.CanvasTexture(hc), haloOf = (color) => new THREE.SpriteMaterial({ map: haloTex, color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const halo = haloOf(0xffffff), haloTail = haloOf(0xff1c12), haloR = haloOf(0xffa52e), haloL = haloOf(0xffa52e);
   for (const s of [1, -1]) {
     disc(onFront(s * 0.76, 0.655, 0.004), 0.066, M.lamp, 0.008);                            // 하향등
     disc(onFront(s * 0.955, 0.665, 0.004), 0.058, M.lamp, 0.007);                           // 상향등
-    disc(onFront(s * 1.1, 0.68, 0.004), 0.03, M.amber, 0.005);                              // 방향지시등
+    disc(onFront(s * 1.1, 0.68, 0.004), 0.03, s > 0 ? M.amberR : M.amberL, 0.005);         // 방향지시등
+    { const ga = new THREE.Sprite(s > 0 ? haloR : haloL); ga.position.copy(onFront(s * 1.1, 0.68, 0.07).p); ga.scale.set(0.62, 0.5, 1); group.add(ga); }
     const gl = new THREE.Sprite(halo); gl.position.copy(onFront(s * 0.85, 0.66, 0.07).p); gl.scale.set(1.0, 0.62, 1); group.add(gl);
   }
   /* 와이퍼 두 개: 유리 아래쪽에 누워 있다(팔과 고무날) */
@@ -350,7 +353,8 @@ export function buildBus(THREE, shared) {
 
   /* ── 뒷면: 세로로 놓인 둥근 등(방향지시 · 제동 · 후진) ── */
   for (const s of [1, -1]) {
-    disc(onRear(s * 1.05, 1.14, 0.004), 0.066, M.amber, 0.007);
+    disc(onRear(s * 1.05, 1.14, 0.004), 0.066, s > 0 ? M.amberR : M.amberL, 0.007);
+    { const ga = new THREE.Sprite(s > 0 ? haloR : haloL); ga.position.copy(onRear(s * 1.05, 1.14, 0.07).p); ga.scale.set(0.8, 0.7, 1); group.add(ga); const gt = new THREE.Sprite(haloTail); gt.position.copy(onRear(s * 1.05, 0.855, 0.07).p); gt.scale.set(1.05, 1.0, 1); group.add(gt); }   // 켜졌을 때의 번짐(방향지시등, 제동등)
     disc(onRear(s * 1.05, 0.95, 0.004), 0.07, M.tail, 0.007);
     disc(onRear(s * 1.05, 0.76, 0.004), 0.066, M.tail, 0.007);
     disc(onRear(s * 1.05, 0.57, 0.004), 0.05, M.reverse, 0.006);
@@ -412,15 +416,17 @@ export function buildBus(THREE, shared) {
     }
   });
 
-  /* ── 실내: 좌석·기둥·천장등·운전석·차량 내 단말기(cabin.js). 유리를 통해 밖에서도 보이고, 카메라가 안으로 들어가도 이어진다 ── */
-  const cabin = buildCabin(THREE, group, inject, { sideZ, frontX, YB, YT });
+  /* ── 실내: 좌석·기둥·천장등·운전석(cabin.js). 유리를 통해 밖에서도 보이고, 카메라가 안으로 들어가도 이어진다 ── */
+  const cabin = buildCabin(THREE, group, inject, { sideZ, frontX, YB, YT, wells: { axles: BUS.axles, y: R, r: ARCH + 0.008, z: 0.532 } });   // wells: 바퀴집 통(반지름 ARCH + 0.012, 안쪽 마개 z = 0.53)의 바로 안쪽
 
-  const lamps = { head: M.lamp, drl: M.drl, sign: signMat, tail: M.tail, cyan: M.cyan, halo };
+  const lamps = { head: M.lamp, drl: M.drl, sign: signMat, tail: M.tail, cyan: M.cyan, halo, amberR: M.amberR, amberL: M.amberL, haloTail, haloR, haloL };
   const camL = uni.uCamL.value;
   return {
     group, wheels, lamps, cabin,
+    /** 차체의 강조선을 따라 흐르는 빛: x = 차체 길이 방향의 자리(-5.2 뒤 ~ 5 앞), k = 세기 */
+    setFlow(x, k) { uni.uFlow.value.set(x, k); },
     /** 전광판의 문구를 바꾸거나(글꼴이 준비된 뒤) 다시 그린다 */
-    setSign(sign) { if (sign) signNow = sign; drawSign(signNow); drawPlate(); cabin.redraw(); },
+    setSign(sign) { if (sign) signNow = sign; drawSign(signNow); drawPlate(); },
     /** 유리의 반사가 시선에 맞게 바뀌도록, 프레임마다 카메라의 위치를 차체 기준으로 알려 준다. cabinK: 실내등의 밝기 */
     update(camera, cabinK = 1, insideK = 0) { camL.copy(camera.position); group.worldToLocal(camL); uni.uCabin.value = cabinK; uni.uInside.value = insideK; cabin.setLight(cabinK); },
   };

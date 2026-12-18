@@ -16,7 +16,7 @@ npm run preview  # 빌드 결과 확인
 index.html                     페이지 전체: 3D 장면 위의 문구·내비게이션, 도입 문의 양식(패널)
 src/journey/                   소스 전부. 파일별 설명과 동작은 src/journey/README.md
   main.js                      진행(휠 한 번에 한 장면)·카메라·그리기
-  bus.js, cabin.js             버스와 실내, 차량 내 단말기
+  bus.js, cabin.js             버스와 실내
   bus-cabin.glb                버스 실내 모델(tools/make_cabin.py 로 만든다)
   world.js                     도로·도시·교통·조명
   node.js, stop.js, lines.js   정보 노드, 정류장 안내기·스마트폰·정보 전달, 선·점 그리기
