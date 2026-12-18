@@ -109,7 +109,7 @@ const leaves = ([u0, u1]) => { const m = (u0 + u1) / 2; return [rect(u0 + 0.06, 
 
 const LIVERY_HEAD = `
 varying vec3 vLp; varying vec3 vLn; varying float vU;
-uniform vec3 uCamL; uniform vec3 uAccent; uniform vec3 uDrl; uniform vec3 uTail; uniform float uCabin; uniform float uInside; uniform vec2 uFlow;
+uniform vec3 uCamL; uniform vec3 uAccent; uniform vec3 uDrl; uniform vec3 uTail; uniform float uCabin; uniform float uInside; uniform vec2 uFlow; uniform vec2 uPing;
 float sdB(vec2 p, vec2 c, vec2 h, float r) { vec2 d = abs(p - c) - h + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
 float sdS(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
 float lineM(float d, float hw, float w) { return (1.0 - smoothstep(hw - w, hw + w, d)) * min(1.0, hw / w + 0.3); }
@@ -213,20 +213,40 @@ function liveryMain() {
 
 export function buildBus(THREE, shared) {
   const group = new THREE.Group();
-  const uni = { uCamL: { value: new THREE.Vector3(20, 3, 12) }, uAccent: { value: null }, uDrl: { value: null }, uTail: { value: null }, uCabin: { value: 1 }, uInside: { value: 0 }, uFlow: { value: new THREE.Vector2(0, 0) } };   // uCabin: 실내등의 밝기
+  const uni = { uCamL: { value: new THREE.Vector3(20, 3, 12) }, uAccent: { value: null }, uDrl: { value: null }, uTail: { value: null }, uCabin: { value: 1 }, uInside: { value: 0 }, uFlow: { value: new THREE.Vector2(0, 0) }, uPing: { value: new THREE.Vector2(0, 0) } };   // uCabin: 실내등의 밝기
 
   /* 재질에 공통으로 넣는 것: 오프닝의 '빛이 지나간 곳부터 밝아짐', 가로등 빛, 커서가 닿은 작은 영역의 약한 반사광. 차체에는 도색(livery)도 넣는다 */
+  /* 도시의 불빛이 차체에 비친다(2026-12-18). 이 자리에서 비쳐 나가는 방향이 닿는 곳을 구해서, 거기에 있을 불빛을 더한다:
+     길 양쪽 건물의 창(줄지어 있고 일부만 켜져 있다), 가로등(높이 7m, 32m 간격의 두 줄). 불빛은 세상에 붙어 있으므로 버스가 달리면 차체 위를 미끄러져 지나간다.
+     비스듬히 볼수록 잘 비치고, 가장자리에는 펄 도장처럼 푸른 빛이 돈다 */
+  const CITY_GLSL = `
+          { vec3 Nw = inverseTransformDirection(normal, viewMatrix), Vw = normalize(cameraPosition - vWp), Rw = reflect(-Vw, Nw); float fr = pow(1.0 - max(dot(Nw, Vw), 0.0), 2.0); vec3 city = vec3(0.0);
+            if (abs(Rw.z) > 0.06) { float t = ((Rw.z > 0.0 ? 17.0 : -20.0) - vWp.z) / Rw.z; vec2 g = vec2((vWp.x + Rw.x * t) / 3.4, (vWp.y + Rw.y * t - 1.0) / 3.3), id = floor(g), q = fract(g);
+              float on = step(0.5, fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453)) * step(0.0, id.y) * step(id.y, 12.0);
+              float win = smoothstep(0.06, 0.2, q.x) * smoothstep(0.94, 0.8, q.x) * smoothstep(0.18, 0.32, q.y) * smoothstep(0.88, 0.74, q.y);
+              float fine = smoothstep(0.22, 0.6, max(fwidth(g.x), fwidth(g.y)));                                  // 굽은 면에서는 창의 무늬가 촘촘해져 자글거린다: 그런 곳은 무늬 대신 고른 빛으로 바꾼다
+              city += mix(mix(vec3(1.0, 0.8, 0.52), vec3(0.6, 0.76, 1.0), step(0.62, fract(id.x * 0.37 + id.y * 0.61))) * on * win, vec3(0.8, 0.78, 0.76) * 0.2 * step(-1.0, g.y) * step(g.y, 13.0), fine) * exp(-t * 0.018); }
+            if (Rw.y > 0.06) { float t = (7.0 - vWp.y) / Rw.y; vec2 h = vWp.xz + Rw.xz * t; float d1 = mod(h.x + 80.0 + 16.0, 32.0) - 16.0, d2 = mod(h.x + 64.0 + 16.0, 32.0) - 16.0;
+              city += vec3(0.8, 0.9, 1.0) * 0.9 * (exp(-d1 * d1 / 3.0 - pow((h.y - 3.85) / 2.4, 2.0)) + exp(-d2 * d2 / 3.0 - pow((h.y + 7.35) / 2.4, 2.0))); }
+            totalEmissiveRadiance += city * uCity * (0.1 + 0.6 * fr) + vec3(0.012, 0.055, 0.13) * pow(fr, 1.5) * step(0.001, uCity);
+            /* 측위의 빛: 하나의 물결이 지붕 한가운데에서 시작해 지붕 가장자리로 번지고, 차체의 면을 타고 사방으로 고르게 내려가, 바닥에서 도로로 그대로 이어진다.
+               pD = 물결이 시작한 곳에서 이 자리까지 면을 따라 간 거리(m): 지붕에서는 가장자리까지의 거리만큼, 옆·앞·뒤 면에서는 내려온 높이만큼 더한다.
+               도로(world.js 의 uWave)는 같은 거리를 이어서 센다(차체의 맨 아래 = 4.45m). uPing.x = 물결의 앞머리가 간 거리, .y = 세기.
+               앞머리는 또렷하고 뒤로는 길게 옅어진다 */
+            vec2 bq = abs(vec2(vLp.x + 0.1, vLp.z)) - vec2(4.5, 0.55); float inset = clamp(-(length(max(bq, 0.0)) + min(max(bq.x, bq.y), 0.0) - 0.75), 0.0, 1.25);
+            float pD = (1.25 - inset) + (3.2 - vLp.y) - uPing.x, pw = pD > 0.0 ? 0.32 : 0.7;
+            totalEmissiveRadiance += vec3(0.16, 0.62, 0.95) * exp(-pow(pD / pw, 2.0)) * uPing.y * (0.5 + 0.6 * fr); }`;
   const inject = (mat, livery = false) => {
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uSweep: shared.sweep, uCur: shared.cur, uCurAmt: shared.curAmt, uLamp: shared.lamp }, livery ? uni : {});
+      Object.assign(sh.uniforms, { uSweep: shared.sweep, uCur: shared.cur, uCurAmt: shared.curAmt, uLamp: shared.lamp, uCity: shared.city }, livery ? uni : {});
       sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;${livery ? '\nattribute float aU; varying vec3 vLp; varying vec3 vLn; varying float vU;' : ''}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;${livery ? '\nvLp = transformed; vLn = normal; vU = aU;' : ''}`);
-      let fs = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nuniform vec4 uSweep;\nuniform vec3 uCur;\nuniform float uCurAmt;\nuniform vec3 uLamp;${livery ? LIVERY_HEAD : ''}`)
+      let fs = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nuniform vec4 uSweep;\nuniform vec3 uCur;\nuniform float uCurAmt;\nuniform vec3 uLamp;\nuniform float uCity;${livery ? LIVERY_HEAD : ''}`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           float sw = exp(-pow((vWp.x - uSweep.x) / 0.16, 2.0)) * uSweep.y;
           float loc = (1.0 - smoothstep(0.0, 0.85, distance(vWp, uCur))) * uCurAmt;                      // 커서: 작은 영역의 약한 반사광(고리·왜곡 없음)
           float lampBand = exp(-pow((vWp.x - uLamp.x) / 1.7, 2.0)) * uLamp.y * smoothstep(0.6, 2.6, vWp.y);
-          totalEmissiveRadiance += vec3(0.25, 0.74, 1.0) * sw * 1.7 + vec3(0.42, 0.62, 0.9) * loc * 0.055 + vec3(0.5, 0.62, 0.85) * lampBand * 0.11;${livery ? '\n          totalEmissiveRadiance += lvE;' : ''}`)
+          totalEmissiveRadiance += vec3(0.25, 0.74, 1.0) * sw * 1.7 + vec3(0.42, 0.62, 0.9) * loc * 0.055 + vec3(0.5, 0.62, 0.85) * lampBand * 0.11;${livery ? '\n          totalEmissiveRadiance += lvE;' + CITY_GLSL : ''}`)
         .replace('#include <dithering_fragment>', `#include <dithering_fragment>
           gl_FragColor.rgb *= mix(1.0, 0.16 + 0.84 * smoothstep(uSweep.x - 0.4, uSweep.x + 1.4, vWp.x), uSweep.w);`);
       if (livery) fs = fs.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${liveryMain()}`)
@@ -419,12 +439,27 @@ export function buildBus(THREE, shared) {
   /* ── 실내: 좌석·기둥·천장등·운전석(cabin.js). 유리를 통해 밖에서도 보이고, 카메라가 안으로 들어가도 이어진다 ── */
   const cabin = buildCabin(THREE, group, inject, { sideZ, frontX, YB, YT, wells: { axles: BUS.axles, y: R, r: ARCH + 0.008, z: 0.532 } });   // wells: 바퀴집 통(반지름 ARCH + 0.012, 안쪽 마개 z = 0.53)의 바로 안쪽
 
-  const lamps = { head: M.lamp, drl: M.drl, sign: signMat, tail: M.tail, cyan: M.cyan, halo, amberR: M.amberR, amberL: M.amberL, haloTail, haloR, haloL };
+  /* 등의 선(2026-12-18): 앞 유리 아래를 가로지르는 주간주행등의 선, 뒤를 가로지르는 후미등의 선, 지붕 모서리의 작은 차폭등. 앞·뒤 면의 굴곡을 따라 붙인다 */
+  const bars = new THREE.Group(), barF = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }), barR = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }), mark = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
+  const ribbon = (endX, dir, y, z0, z1, h, material) => { const n = Math.max(2, Math.round(Math.abs(z1 - z0) / 0.06)), pos = [], idx = [];
+    for (let i = 0; i <= n; i++) { const z = z0 + ((z1 - z0) * i) / n; pos.push(endX(y + h, z) + dir * 0.008, y + h, z, endX(y - h, z) + dir * 0.008, y - h, z); if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); bars.add(new THREE.Mesh(g, material)); };
+  ribbon(frontX, 1, 0.84, -1.0, 1.0, 0.011, barF); ribbon(rearX, -1, 0.99, -1.0, 1.0, 0.014, barR);
+  for (const s of [1, -1]) { ribbon(frontX, 1, 2.97, s * 0.74, s * 0.98, 0.012, mark); ribbon(rearX, -1, 2.97, s * 0.74, s * 0.98, 0.012, barR); }
+  group.add(bars);
+  /* 지붕의 측위 안테나와, 1초마다 퍼지는 빛의 고리(위치를 1초마다 보낸다는 표시) */
+  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.085, 0.07, 20), new THREE.MeshStandardMaterial({ color: 0x0c0f15, roughness: 0.5, metalness: 0.4 })); ant.position.set(3.3, YT + 0.03, 0); group.add(ant);
+  const antTip = new THREE.Mesh(new THREE.CircleGeometry(0.022, 16), new THREE.MeshBasicMaterial({ color: 0x000000 })); antTip.rotation.x = -Math.PI / 2; antTip.position.set(3.3, YT + 0.067, 0); group.add(antTip);
+  const lamps = { head: M.lamp, drl: M.drl, sign: signMat, tail: M.tail, cyan: M.cyan, halo, amberR: M.amberR, amberL: M.amberL, haloTail, haloR, haloL, barF, barR, mark, bars };
   const camL = uni.uCamL.value;
   return {
     group, wheels, lamps, cabin,
     /** 차체의 강조선을 따라 흐르는 빛: x = 차체 길이 방향의 자리(-5.2 뒤 ~ 5 앞), k = 세기 */
     setFlow(x, k) { uni.uFlow.value.set(x, k); },
+    /** 도시의 불빛이 차체에 비치는 정도 0~1 */
+    setCity(k) { if (shared.city) shared.city.value = k; },
+    /** 측위의 빛: reach = 물결의 앞머리가 지붕 한가운데에서 면을 따라 간 거리(m), k = 세기, tip = 안테나 끝의 밝기. 때는 main.js 가 정하고, 도로로 이어지는 부분은 world.js 가 그린다 */
+    setPing(reach, k, tip = 0) { uni.uPing.value.set(reach, k); antTip.material.color.setRGB(0.27 * tip, 0.81 * tip, tip); },
     /** 전광판의 문구를 바꾸거나(글꼴이 준비된 뒤) 다시 그린다 */
     setSign(sign) { if (sign) signNow = sign; drawSign(signNow); drawPlate(); },
     /** 유리의 반사가 시선에 맞게 바뀌도록, 프레임마다 카메라의 위치를 차체 기준으로 알려 준다. cabinK: 실내등의 밝기 */

@@ -43,7 +43,7 @@ const VERT = `varying vec3 vWp; varying vec3 vC;
   #endif
     vec4 w = modelMatrix * p; vWp = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const COMMON = `varying vec3 vWp; varying vec3 vC; uniform vec4 uBus; uniform float uFog; uniform float uT; uniform vec2 uPulse; uniform float uFar; uniform float uNet; uniform float uSleep;
-  const vec3 HAZE = vec3(0.009, 0.016, 0.033);
+  const vec3 HAZE = vec3(0.016, 0.03, 0.064);                                          // 먼 것이 잠기는 빛: 하늘의 지평선 쪽 빛에 맞춘다
   float pulseK() { return exp(-pow((vWp.x - uPulse.x) / 7.0, 2.0)) * uPulse.y * step(abs(vWp.z + 1.75), 7.2) * step(vWp.y, 0.1); }
   float revK() { float d = length(vec2((vWp.x - uBus.x - uBus.z) * 0.6, vWp.z)); return (1.0 - smoothstep(uBus.y * 0.55, uBus.y, d)) * (1.0 - uBus.w * smoothstep(2.6, 5.0, vWp.y)); }
   float fogK() { float d = distance(vWp, cameraPosition) * uFog; return exp(-d * d); }
@@ -57,6 +57,19 @@ const COMMON = `varying vec3 vWp; varying vec3 vC; uniform vec4 uBus; uniform fl
     return (1.0 - skip) * 46.0 / (r2 + 14.0) * clamp(-d.y / sqrt(r2), 0.0, 1.0) * step(-80.5, lx) * step(lx, 640.0);
   }
   float lampL(vec3 p) { return lampOne(p, -80.0, 3.85) + lampOne(p, -64.0, -7.35); }
+  /* 젖은 노면에 비친 가로등(2026-12-18). 거울에 비친 등(높이 -7m)을 향하는 방향과 이 자리를 보는 방향이 가까울수록 밝다.
+     거친 물기 때문에 비친 빛은 보는 사람 쪽으로 길게 늘어진다: 옆으로는 좁게, 앞뒤로는 넓게 번지게 한다 */
+  float glintRow(vec3 p, float x0, float zl) {
+    vec3 cam = cameraPosition, D = normalize(p - cam); float xp = cam.x + (p.x - cam.x) * (cam.y + 7.0) / max(cam.y, 0.5), g = 0.0;
+    for (int i = -1; i <= 2; i++) {
+      float lx = (floor((xp - x0) / 32.0) + float(i)) * 32.0 + x0;
+      float skip = 1.0 - step(10.0, abs(mod(lx - 70.0 + 40.0, 80.0) - 40.0)); if (zl > 0.0 && abs(lx - 496.0) < 1.0) skip = 1.0;
+      vec3 T = normalize(vec3(lx, -7.0, zl) - cam); float hd = D.x * T.z - D.z * T.x, dv = D.y - T.y;
+      g += (1.0 - skip) * exp(-pow(hd / 0.016, 2.0)) * exp(-pow(dv / (dv < 0.0 ? 0.24 : 0.05), 2.0)) * step(-80.5, lx) * step(lx, 640.0);
+    }
+    return g;
+  }
+  float glintL(vec3 p) { return glintRow(p, -80.0, 3.85) + glintRow(p, -64.0, -7.35); }
   vec3 air(vec3 c) { float f = fogK(); return c * f + HAZE * (1.0 - f) * uFar; }`;
 
 /* 건물 정면을 그리는 shader. 한 건물 = 모서리를 깎은 기둥 하나(크기는 인스턴스 값으로, 깎는 폭은 미터로 일정) */
@@ -159,16 +172,31 @@ const B_FRAG = `varying vec3 vL; varying vec3 vN; varying vec3 vSize; varying ve
 export function buildWorld(THREE, scene, { mobile, bodyGeometry, path = [] }) {
   const R = rand(11);
   RES.value = new THREE.Vector2(1280, 720);
-  const U = { uBus: { value: new THREE.Vector4(0, 0, 0, 0) }, uFog: { value: 0.0012 }, uT: { value: 0 }, uFar: { value: 0 }, uNet: { value: 0 }, uPx: { value: 1 }, uPulse: { value: new THREE.Vector2(0, 0) }, uDet: { value: mobile ? 0.6 : 1 }, uSleep: { value: 0 } };
+  const U = { uBus: { value: new THREE.Vector4(0, 0, 0, 0) }, uFog: { value: 0.0012 }, uT: { value: 0 }, uFar: { value: 0 }, uNet: { value: 0 }, uPx: { value: 1 }, uPulse: { value: new THREE.Vector2(0, 0) }, uDet: { value: mobile ? 0.6 : 1 }, uSleep: { value: 0 }, uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflK: { value: 0 }, uWave: { value: new THREE.Vector4(0, 0, 0, 0) } };   // uRefl·uReflM·uReflK: 젖은 노면에 비치는 장면(main.js 가 아래에서 올려다본 장면을 그려서 넘긴다)
   const mat = (frag, extra = {}, opts = {}) => new THREE.ShaderMaterial({ uniforms: { ...U, ...extra }, vertexShader: VERT, fragmentShader: COMMON + frag, extensions: { derivatives: true }, ...opts });
   /* 가로등 빛을 받는 면. pave: 0 없음, 1 아스팔트(옅은 얼룩), 2 인도(0.6m 포장 줄눈) */
-  const surf = (r, g, b, shade = 0.45, pave = 0) => mat(`uniform vec3 uCol; uniform float uSh; uniform float uPave;
+  const surf = (r, g, b, shade = 0.45, pave = 0) => mat(`uniform vec3 uCol; uniform float uSh; uniform float uPave; uniform float uDet; uniform sampler2D uRefl; uniform mat4 uReflM; uniform float uReflK; uniform vec4 uWave;
     void main() { vec3 n = normalize(cross(dFdx(vWp), dFdy(vWp))); float sh = 1.0 - uSh + uSh * clamp(dot(n, normalize(vec3(0.35, 0.8, 0.5))), 0.0, 1.0);
       vec3 c = uCol * vC;
       if (uPave > 1.5) { vec2 q = vWp.xz / 0.6, fq = fwidth(q); float j = max(smoothstep(0.44, 0.5, abs(fract(q.x) - 0.5)), smoothstep(0.44, 0.5, abs(fract(q.y) - 0.5))); c *= 1.0 - 0.28 * j * (1.0 - smoothstep(0.12, 0.4, fq.x + fq.y)); }
       else if (uPave > 0.5) c *= 0.94 + 0.08 * sin(vWp.x * 0.83) * sin(vWp.z * 1.37) + 0.04 * hash(floor(vWp.xz * 3.0));
       float lamp = lampL(vWp) * (0.3 + 0.7 * max(n.y, 0.0));
-      gl_FragColor = vec4(air(c * sh * (0.74 + 2.1 * lamp)) * max(revK(), pulseK()), 1.0); }`, { uCol: { value: new THREE.Vector3(r, g, b) }, uSh: { value: shade }, uPave: { value: pave } });
+      vec3 lit = c * sh * (0.74 + 2.1 * lamp);
+      if (uPave > 0.5 && uPave < 1.5) {                                                    // 도로: 물기가 있어 낮은 각도에서 하늘이 비치고, 가로등이 길게 비친다
+        float vy = clamp(normalize(cameraPosition - vWp).y, 0.0, 1.0), fres = pow(1.0 - vy, 4.0);
+        lit += vec3(0.024, 0.042, 0.085) * fres * (0.36 + 0.64 * uFar);
+        if (uDet > 0.9) lit += vec3(0.82, 0.9, 1.0) * glintL(vWp) * (0.1 + 0.5 * fres);     // 가로등이 비치는 것은 계산이 많아서 작은 화면에서는 건너뛴다
+        if (uWave.w > 0.0) {                                                               // 측위의 빛: 차체를 타고 내려온 물결(bus.js 의 uPing)이 버스의 테두리에서 도로로 그대로 이어져 퍼진다. 같은 거리(uWave.z)를 이어서 세고, 모양(또렷한 앞머리, 길게 옅어지는 뒤)도 같다
+          vec2 wq = abs(vWp.xz - uWave.xy) - vec2(4.5, 0.55); float bd = length(max(wq, 0.0)) + min(max(wq.x, wq.y), 0.0) - 0.75, pD = 4.45 + bd - uWave.z, pw = (pD > 0.0 ? 0.38 : 1.05) * (1.0 + 0.05 * min(max(bd, 0.0), 70.0));
+          lit += vec3(0.1, 0.46, 0.72) * exp(-pow(pD / pw, 2.0)) * uWave.w * smoothstep(-0.3, 0.3, bd);
+        }
+        if (uReflK > 0.0) {                                                                // 비친 장면: 건물의 창, 버스의 등, 정류장. 물기가 거칠어서 위아래로 번지고 자리마다 조금씩 흔들린다
+          vec4 rc = uReflM * vec4(vWp, 1.0); vec2 cell = floor(vWp.xz * 7.0), uv = rc.xy / rc.w + (vec2(hash(cell), hash(cell + 7.0)) - 0.5) * 0.005;
+          vec3 r = texture2D(uRefl, uv).rgb * 0.3 + (texture2D(uRefl, uv + vec2(0.0, 0.012)).rgb + texture2D(uRefl, uv - vec2(0.0, 0.012)).rgb) * 0.22 + (texture2D(uRefl, uv + vec2(0.0, 0.03)).rgb + texture2D(uRefl, uv - vec2(0.0, 0.03)).rgb) * 0.13;
+          lit += r * uReflK * (0.22 + 0.78 * fres) * step(0.0, rc.w);
+        }
+      }
+      gl_FragColor = vec4(air(lit) * max(revK(), pulseK()), 1.0); }`, { uCol: { value: new THREE.Vector3(r, g, b) }, uSh: { value: shade }, uPave: { value: pave } });
   const glow = (r, g, b) => mat(`uniform vec3 uCol; void main() { gl_FragColor = vec4(uCol * vC * revK() * fogK(), 1.0); }`, { uCol: { value: new THREE.Vector3(r, g, b) } });
   const world = { U };
 
@@ -316,7 +344,17 @@ export function buildWorld(THREE, scene, { mobile, bodyGeometry, path = [] }) {
     const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: 'attribute float aA; varying float vA; void main() { vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying float vA; void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, vA * vA * 0.62); }' })); m.frustumCulled = false; m.renderOrder = 1; scene.add(m);
   }
   /* 지평선 쪽의 옅은 하늘빛: 먼 윤곽이 검은 배경과 구분되게 한다 */
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(880, 32, 16), new THREE.ShaderMaterial({ uniforms: U, side: THREE.BackSide, depthWrite: false, vertexShader: `varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`, fragmentShader: `varying vec3 vP; uniform float uFar; void main() { float e = normalize(vP).y; float g = exp(-pow(max(e, 0.0) / 0.1, 1.3)) * step(-0.02, e); gl_FragColor = vec4(vec3(0.014, 0.028, 0.06) * g * uFar, 1.0); }` }));
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(880, 32, 16), new THREE.ShaderMaterial({ uniforms: U, side: THREE.BackSide, depthWrite: false, vertexShader: `varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`, fragmentShader: `varying vec3 vP; uniform float uFar; uniform float uT;
+    float hs(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    /* 해가 진 뒤의 하늘(2026-12-18): 머리 위는 짙은 남색, 지평선 쪽으로 푸르게 밝아지고 맨 아래에 도시의 불빛이 옅게 어린다. 높은 곳에는 별이 드문드문 있다.
+       첫 화면에서는 어둡고(uFar 가 작다) 도시가 드러날수록 밝아진다 */
+    void main() { vec3 d = normalize(vP); float e = d.y, t = clamp(e, 0.0, 1.0);
+      vec3 c = mix(vec3(0.05, 0.085, 0.17), vec3(0.014, 0.03, 0.08), smoothstep(0.0, 0.17, t)); c = mix(c, vec3(0.004, 0.009, 0.027), smoothstep(0.12, 0.62, t));
+      c += vec3(0.06, 0.04, 0.032) * exp(-t / 0.04);
+      vec2 g = vec2(atan(d.z, d.x) * 190.0, e * 300.0), id = floor(g), f = fract(g) - 0.5;
+      float star = step(0.993, hs(id)) * smoothstep(0.1, 0.32, e) * smoothstep(0.32, 0.0, length(f)) * (0.65 + 0.35 * sin(uT * (0.8 + 2.0 * hs(id + 3.0)) + hs(id) * 40.0));
+      c += vec3(0.55, 0.66, 0.9) * star * 0.55;
+      gl_FragColor = vec4(c * (0.36 + 0.64 * uFar) * step(-0.02, e), 1.0); }` }));
   sky.renderOrder = -1; scene.add(sky); world.sky = sky;
 
   /* ── 다른 버스: 큰길의 옆 차로와 반대 차로, 교차로를 건너는 길, 뒤쪽 길. 서로와 주인공을 피하도록 출발 위치를 고른다 ── */
@@ -354,12 +392,19 @@ export function buildWorld(THREE, scene, { mobile, bodyGeometry, path = [] }) {
 
   /* ── 선 ①: 도시 구조(운행 연결망). 어둡고 안정적인 청색. 큰길에서 바깥으로 그려지며 켜진다(길 하나가 한 줄이라 이음매가 없다) ── */
   const streets = [];   // [ax, az, bx, bz, d0, d1]
-  for (const x of CROSS) for (const s of [-1, 1]) streets.push([x, s * 6, x, s * 200, 6, 200]);
+  for (const x of CROSS) for (const s of [-1, 1]) streets.push([x, 0, x, s * 200, 0, 200]);   // 사거리의 선은 이 버스의 노선(z = 0)에서 갈라져 나간다. 전에는 z = ±6 에서 시작해서, 한쪽은 도로 밖에서 다른 쪽은 도로 안쪽에서 끊겨 어정쩡했다(2026-12-18)
   for (const z of AVE) streets.push([20, z, 600, z, Math.abs(z) + 8, Math.abs(z) + 8]);
-  const netL = fatLines(THREE, streets.length, { px: [0.8, 1.5], uniforms: { uNet: U.uNet },
+  const netL = fatLines(THREE, streets.length, { px: [1.0, 1.9], uniforms: { uNet: U.uNet },
     frag: `uniform float uNet; vec4 shade() { float e = uNet * 230.0; float on = 1.0 - smoothstep(e - 6.0, e, vE.x); float lead = exp(-pow((vE.x - e + 6.0) / 9.0, 2.0)) * step(0.01, uNet) * (1.0 - step(0.999, uNet));
-      return vec4(vec3(0.028, 0.095, 0.3) * (on + 0.8 * lead) * lineA(), 1.0); }` });
-  streets.forEach(([ax, az, bx, bz, d0, d1], i) => netL.set(i, [ax, 0.3, az], [bx, 0.3, bz], [d0, 0, 0, 0], [d1, 0, 0, 0], 0.45)); netL.done(); scene.add(netL.mesh);
+      return vec4(vec3(0.045, 0.17, 0.46) * (on + 0.8 * lead) * lineA() * (1.0 - smoothstep(120.0, 198.0, vE.x)), 1.0); }` });   // 먼 끝에서는 서서히 사라진다
+  streets.forEach(([ax, az, bx, bz, d0, d1], i) => netL.set(i, [ax, 0.05, az], [bx, 0.05, bz], [d0, 0, 0, 0], [d1, 0, 0, 0], 0.45)); netL.done(); scene.add(netL.mesh);   // 높이는 노선의 선과 같은 0.05m: 0.3m 로 떠 있으면 위에서 볼 때 길 가운데의 점선과 어긋나 보인다
+  /* 갈라지는 자리의 표시: 노선의 선 위에 작은 고리와 점(노선도의 환승 표시처럼). 선과 함께 나타난다 */
+  { const jm = new THREE.ShaderMaterial({ uniforms: { uNet: U.uNet }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: 'varying vec2 vQ; void main() { vQ = position.xy; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying vec2 vQ; uniform float uNet; void main() { float r = length(vQ), w = fwidth(r); float ring = smoothstep(0.78 - w, 0.78 + w, r) * (1.0 - smoothstep(0.96 - w, 0.96 + w, r)), dot = 1.0 - smoothstep(0.3 - w, 0.3 + w, r); gl_FragColor = vec4(vec3(0.09, 0.42, 0.85) * (ring + 0.9 * dot) * smoothstep(0.02, 0.2, uNet), 1.0); }', extensions: { derivatives: true } });
+    const jn = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), jm, CROSS.length); jn.frustumCulled = false;
+    const routeZ = (x) => { if (!path.length || x <= path[0][0]) return 0; for (let i = 1; i < path.length; i++) if (path[i][0] >= x) { const [xa, za] = path[i - 1], [xb, zb] = path[i]; return za + ((zb - za) * (x - xa)) / Math.max(1e-6, xb - xa); } return path[path.length - 1][1]; };   // 그 자리에서 노선의 선이 지나는 z: 정류장 가까이에서는 버스가 바깥 차로로 옮겨 가므로 0 이 아니다
+    CROSS.forEach((x, i) => { m4.compose(v3.set(x, 0.055, routeZ(x)), q.setFromAxisAngle(sc3.set(1, 0, 0), -Math.PI / 2), sc3.set(1.15, 1.15, 1)); jn.setMatrixAt(i, m4); }); q.identity(); scene.add(jn); }
   /* ── 선 ②: 선택 노선(주인공 버스가 달리는 길). 선명한 시안. 버스의 실제 경로(차로 변경 포함)를 따라 노면에 놓인다 ── */
   const rp = []; { const zAt = (x) => { if (!path.length || x <= path[0][0]) return 0; for (let i = 1; i < path.length; i++) if (path[i][0] >= x) { const [xa, za] = path[i - 1], [xb2, zb2] = path[i]; return za + ((zb2 - za) * (x - xa)) / Math.max(1e-6, xb2 - xa); } return path[path.length - 1][1]; };
     for (let x = X0 + 30; x <= X1 - 28; x += 4) rp.push([x, zAt(x)]); }
@@ -400,7 +445,7 @@ export function buildWorld(THREE, scene, { mobile, bodyGeometry, path = [] }) {
    * @param s { busX, busZ, dist, time, reveal(열린 반경 m), ahead, low, far, net, sig, head, pulseX·pulse, px, res([가로, 세로] px), routeK(선택 노선의 밝기), aheadK(앞쪽 노선), ping(위치 갱신 때 구간이 밝아지는 정도) }
    */
   world.update = (s) => {
-    U.uBus.value.set(s.busX, s.reveal, s.ahead, s.low || 0); U.uT.value = s.time; U.uSleep.value = s.sleep || 0; U.uFar.value = s.far; U.uNet.value = s.net; U.uPx.value = s.px; U.uPulse.value.set(s.pulseX || 0, s.pulse || 0); U.uFog.value = 0.001 + 0.0013 * s.far;
+    U.uBus.value.set(s.busX, s.reveal, s.ahead, s.low || 0); U.uT.value = s.time; U.uSleep.value = s.sleep || 0; U.uWave.value.set(s.busX - 0.1, s.busZ || 0, s.wave ? s.wave[0] : 0, s.wave ? s.wave[1] : 0); U.uFar.value = s.far; U.uNet.value = s.net; U.uPx.value = s.px; U.uPulse.value.set(s.pulseX || 0, s.pulse || 0); U.uFog.value = 0.001 + 0.0013 * s.far;
     if (s.res) RES.value.set(s.res[0], s.res[1]);
     const bz = s.busZ || 0, revAt = (x, z) => 1 - sm(s.reveal * 0.55, s.reveal, Math.hypot((x - s.busX - s.ahead) * 0.6, z));
     shadow.position.set(s.busX, 0.03, bz); pool.position.set(s.busX, 0.022, bz); pool.material.opacity = 1 - 0.5 * s.net;

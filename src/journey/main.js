@@ -21,10 +21,13 @@ const root = document.documentElement;
 /* ── 연출 켜고 끄기(2026-12-15 추가). false 로 바꾸면 그 연출만 빠진다. 주소에 ?fx-off=descent,flow 처럼 붙이면 그 자리에서 꺼 볼 수 있다 ──
    descent: 오프닝. 길 건너 3층 높이에서 내려다보며 시작한다. 건물의 창이 하나씩 꺼지고 버스에 불이 차례로 들어오는 동안 카메라가 천천히 내려와 첫 화면 구도에 앉는다. 끄면 이전 오프닝(빛이 차체를 훑는다)
    lamps : 살아 있는 등. 정류장에 서려고 속도를 줄일 때와 서 있는 동안의 제동등, 차로를 옮길 때의 방향지시등
-   flow  : 차체의 시안색 강조선을 따라 뒤에서 앞으로 흐르는 빛(BMS 와 정보가 전해지는 동안 더 밝다) */
-export const FX = { descent: true, lamps: true, flow: true };
+   flow  : 차체의 시안색 강조선을 따라 뒤에서 앞으로 흐르는 빛(BMS 와 정보가 전해지는 동안 더 밝다)
+   wet   : 젖은 노면에 건물의 창·버스의 등·정류장이 비친다(장면을 한 번 더 그리므로 화면이 작은 기기에서는 쓰지 않는다). 하늘과 가로등이 비치는 것은 이것과 상관없이 늘 있다 */
+export const FX = { descent: true, lamps: true, flow: true, wet: true, post: true, shine: true, bars: true, ping: true };   // shine: 도시의 불빛이 차체에 비친다 + 가장자리의 펄 빛 / bars: 앞·뒤를 가로지르는 등의 선과 지붕의 차폭등 / ping: 측위의 빛. 부드러운 빛의 띠가 차체를 천천히 지나가고, 버스의 테두리에서 시작한 물결이 도로 전체로 퍼진다(PING_SEC 초에 한 번)   // post: 화면 마감. 밝은 곳의 빛 번짐(전조등·창·가로등·전광판), 가장자리 어둡게, 고운 입자, 아주 약한 대비·채도 보정
 { const off = new URLSearchParams(window.location.search).get('fx-off'); if (off) for (const k of off.split(',')) if (k.trim() in FX) FX[k.trim()] = false; }
 /* 내려오는 오프닝(FX.descent)의 시간표(초). 카메라는 첫 화면 구도에서 방위각·거리·높이만 더한 자리(frame 의 crane)에서 시작해 D_END 에 첫 화면 구도에 닿는다 */
+const PING_SEC = 6.6, PING_BODY = 1.05, PING_ROAD = 5.0;  // 측위의 빛: 한 번에 걸리는 시간(쉬는 시간 포함), 물결이 차체를 타고 내려가는 시간, 도로를 따라 가는 시간(초). 줄이면 바빠 보인다
+const PING_FAR = 30, PING_UP = 1.4;                       // 도로에서 물결이 다다르는 빠르기(m/s)와, 차체에서 나올 때의 빠르기에서 거기까지 올라가는 데 걸리는 시간(초). 도로의 끝(약 130m)까지 간다
 const D_END = 5.2, D_T = 3.1;                             // 카메라가 자리 잡는 때, 문구가 이전 오프닝보다 늦게 나오는 시간
 const D_CITY = [0.9, 2.9], D_CABIN = [1.5, 2.35], D_DRL = 2.35, D_HEAD = 2.65, D_SIGN = 2.95;   // 건물의 창이 꺼지는 동안, 실내등이 앞에서 뒤로 들어오는 동안, 주간주행등·전조등·전광판이 켜지는 때
 
@@ -205,7 +208,7 @@ function start() {
   scene.environment = buildEnvironment(THREE, renderer);
   const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 1800);
 
-  const shared = { sweep: { value: new THREE.Vector4(99, 0, 0, 0) }, cur: { value: new THREE.Vector3(0, -50, 0) }, curAmt: { value: 0 }, lamp: { value: new THREE.Vector3(0, 0, 0) } };
+  const shared = { city: { value: 0.3 }, sweep: { value: new THREE.Vector4(99, 0, 0, 0) }, cur: { value: new THREE.Vector3(0, -50, 0) }, curAmt: { value: 0 }, lamp: { value: new THREE.Vector3(0, 0, 0) } };
   const bus = buildBus(THREE, shared);
   scene.add(bus.group);
   const path = []; for (let g = 0.15; g <= G; g += 0.01) path.push([distanceAt(g), laneZ(g)]);
@@ -216,6 +219,38 @@ function start() {
   /* BIS 장면의 배경 흐림: 스마트폰이 올라오면 그 뒤의 장면을 한 번 그려 흐리게 깔고, 스마트폰·노드·전달의 빛만 그 위에 또렷하게 그린다.
      또렷하게 남길 것은 1번 층(layer)에 둔다. 흐림이 없을 때는 두 층을 한 번에 그린다 */
   const SHARP = 1;
+  /* 화면 마감(FX.post)의 빛 번짐: 다 그린 화면을 그대로 떠서(장면을 다시 그리지 않는다) 밝은 곳만 1/4 크기로 남기고, 흐리게 해서, 화면에 더한다.
+     가장자리 어둡게·입자·대비 보정은 캔버스 위의 CSS 로 한다(journey.css 의 .fx-post, .grade) */
+  const post = FX.post ? { w: 0, h: 0, copy: null, a: null, b: null, size: new THREE.Vector2(), zero: new THREE.Vector2(0, 0), cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), scene: new THREE.Scene(), quad: new THREE.Mesh(new THREE.PlaneGeometry(2, 2)) } : null;
+  if (post) {
+    root.classList.add('fx-post'); if (mobile) root.classList.add('fx-lite'); post.quad.frustumCulled = false;   // fx-lite: 작은 화면에서는 캔버스의 CSS 보정과 입자를 쓰지 않는다(화면 전체를 한 번 더 합성하는 비용) post.scene.add(post.quad);
+    const vs = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', flat = { depthTest: false, depthWrite: false };
+    post.bright = new THREE.ShaderMaterial({ ...flat, uniforms: { tMap: { value: null }, uPx: { value: new THREE.Vector2() } }, vertexShader: vs, fragmentShader: `uniform sampler2D tMap; uniform vec2 uPx; varying vec2 vUv;
+      void main() { vec3 c = (texture2D(tMap, vUv + uPx * vec2(-1.0, -1.0)).rgb + texture2D(tMap, vUv + uPx * vec2(1.0, -1.0)).rgb + texture2D(tMap, vUv + uPx * vec2(-1.0, 1.0)).rgb + texture2D(tMap, vUv + uPx * vec2(1.0, 1.0)).rgb) * 0.25;
+        gl_FragColor = vec4(c * smoothstep(0.56, 0.9, dot(c, vec3(0.2126, 0.7152, 0.0722))), 1.0); }` });   // 밝기로 고른다: 차체의 파랑은 밝기가 낮아서 번지지 않고, 등·창·전광판만 번진다
+    post.blur = new THREE.ShaderMaterial({ ...flat, uniforms: { tMap: { value: null }, uDir: { value: new THREE.Vector2() } }, vertexShader: vs, fragmentShader: `uniform sampler2D tMap; uniform vec2 uDir; varying vec2 vUv;
+      void main() { vec3 c = texture2D(tMap, vUv).rgb * 0.227; c += (texture2D(tMap, vUv + uDir * 1.385).rgb + texture2D(tMap, vUv - uDir * 1.385).rgb) * 0.316; c += (texture2D(tMap, vUv + uDir * 3.231).rgb + texture2D(tMap, vUv - uDir * 3.231).rgb) * 0.070; gl_FragColor = vec4(c, 1.0); }` });
+    post.add = new THREE.ShaderMaterial({ ...flat, transparent: true, blending: THREE.AdditiveBlending, uniforms: { tMap: { value: null }, uK: { value: 0.6 } }, vertexShader: vs, fragmentShader: 'uniform sampler2D tMap; uniform float uK; varying vec2 vUv; void main() { gl_FragColor = vec4(texture2D(tMap, vUv).rgb * uK, 1.0); }' });
+  }
+  const bloom = () => {
+    renderer.getDrawingBufferSize(post.size); const bw = post.size.x, bh = post.size.y;
+    if (post.w !== bw || post.h !== bh) {                                                    // 화면 크기가 바뀌면 다시 만든다
+      post.w = bw; post.h = bh; for (const t of [post.copy, post.a, post.b]) if (t) t.dispose();
+      post.copy = new THREE.DataTexture(null, bw, bh, THREE.RGBFormat); post.copy.minFilter = post.copy.magFilter = THREE.LinearFilter; post.copy.generateMipmaps = false; post.copy.needsUpdate = true;
+      const o = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false }; post.a = new THREE.WebGLRenderTarget(Math.ceil(bw / 4), Math.ceil(bh / 4), o); post.b = new THREE.WebGLRenderTarget(Math.ceil(bw / 4), Math.ceil(bh / 4), o);
+    }
+    renderer.setRenderTarget(null); renderer.copyFramebufferToTexture(post.zero, post.copy);
+    const pass = (m, target) => { post.quad.material = m; renderer.setRenderTarget(target); renderer.render(post.scene, post.cam); };
+    post.bright.uniforms.tMap.value = post.copy; post.bright.uniforms.uPx.value.set(1 / bw, 1 / bh); pass(post.bright, post.a);
+    for (const r of mobile ? [1.7] : [1, 2.4]) {                                              // 좁게 한 번, 넓게 한 번: 가까이는 또렷하게, 멀리까지 은은하게(작은 화면에서는 한 번만)
+      post.blur.uniforms.tMap.value = post.a.texture; post.blur.uniforms.uDir.value.set(r / post.a.width, 0); pass(post.blur, post.b);
+      post.blur.uniforms.tMap.value = post.b.texture; post.blur.uniforms.uDir.value.set(0, r / post.a.height); pass(post.blur, post.a);
+    }
+    post.add.uniforms.tMap.value = post.a.texture; renderer.autoClear = false; pass(post.add, null); renderer.autoClear = true;
+  };
+  const refl = FX.wet && !mobile ? new THREE.WebGLRenderTarget(1024, 512, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true }) : null, mir = new THREE.PerspectiveCamera();
+  if (refl) world.U.uRefl.value = refl.texture;
+  let reflOn = !!refl;                                                                       // 느린 기기에서는 frame 의 속도 판단이 끈다
   stop.phone.traverse((o) => o.layers.set(SHARP)); for (const m of stop.sharp) m.layers.set(SHARP); for (const m of node.parts) m.layers.set(SHARP);
   scene.traverse((o) => { if (o.isLight) o.layers.enableAll(); });
   const blurRT = new THREE.WebGLRenderTarget(4, 4, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true }); blurRT.texture.encoding = THREE.sRGBEncoding;
@@ -354,6 +389,7 @@ function start() {
   }
   let last = performance.now(), born = 0, time = 0, frames = 0, fade = 1, fadeTarget = 1, cursorAmt = 0, veilOn = false;
   if (playOpening && FX.descent) root.classList.add('is-opening');
+  if (playOpening) root.classList.add('is-intro');                                             // 헤더 로고와 내비게이션은 로더 뒤에서 미리 숨겨 둔다(로더가 걷히는 동안 비쳐 보이지 않게)
   const tune = { t: 0, n: 0, skip: 0, trial: null, fail: 0, off: false };                    // 느린 기기에서 화소 수를 낮추는 판단
   let railDim = false;
 
@@ -370,6 +406,7 @@ function start() {
       else { tune.t += rawMs; tune.n++;
         if (tune.t > 1500) { const avg = tune.t / tune.n; tune.t = tune.n = 0;
           if (tune.trial) { if (avg > tune.trial.avg * 0.9) { quality = tune.trial.q; if (++tune.fail >= 2) tune.off = true; tune.skip = 8; resize(); } tune.trial = null; }
+          else if (avg > 21 && reflOn) { reflOn = false; world.U.uReflK.value = 0; tune.skip = 8; }   // 느리면 먼저 젖은 노면의 비친 장면(장면을 한 번 더 그린다)을 끈다. 그래도 느리면 아래에서 화소 수를 낮춘다
           else if (avg > 21 && quality > 0.56) { tune.trial = { avg, q: quality }; quality = Math.max(0.55, quality * 0.82); tune.skip = 8; resize(); } } }
     }
 
@@ -411,7 +448,7 @@ function start() {
     const oOpen = ign ? smooth(3.0, 4.8, sec) : smooth(1.1, 2.3, sec);                      // 도시의 시작점이 드러나는 정도
     const oSleep = live ? smooth(D_CITY[0], D_CITY[1], sec) * (1 - smooth(0.02, 0.12, p)) : 0;   // 건물의 창이 꺼진 정도. 스크롤로 떠나면 다시 켜진다(도시가 드러나는 장면)
     const oWave = live ? (1 - smooth(D_CITY[1] + 0.1, D_CITY[1] + 1.5, sec)) * oJoin : 0;      // 둘레의 건물이 보이는 정도: 창이 다 꺼진 뒤에 건물도 어둠에 잠긴다
-    const oVeil = live ? smooth(0.25, 0.9, sec) : 1;                                        // 로딩 화면이 걷히는 동안 장면이 서서히 나타난다
+    const oVeil = 1;                                                                        // 장면은 처음부터 보인다: 로더의 배경이 이 첫 프레임을 흐리게 만든 사진이라서, 로더가 걷히면 같은 구도가 그대로 또렷해진다(예전에는 검정에서 서서히 나타났다)
 
     const dist = distanceAt(p) + oRoll, busX = dist, busZ = laneZ(p);
     const ddx = distanceAt(p + 0.004) - distanceAt(p - 0.004), ddz = laneZ(p + 0.004) - laneZ(p - 0.004);
@@ -431,6 +468,7 @@ function start() {
     const blink = reduce ? 1 : (time * 1.45) % 1 < 0.55 ? 1 : 0;
     const sigR = FX.lamps ? smooth(1.025, 1.04, p) * (1 - smooth(1.3, 1.325, p)) * blink : 0, sigL = FX.lamps ? smooth(TL.depart + 0.005, TL.depart + 0.02, p) * (1 - smooth(TL.depart + 0.27, TL.depart + 0.3, p)) * blink : 0;
     bus.lamps.tail.color.setRGB((0.1 + 0.32 * Math.min(1, oDrl)) * (1 + 1.5 * brake), 0.012 + 0.05 * brake, 0.02 + 0.02 * brake); bus.lamps.haloTail.opacity = 0.8 * brake;
+    bus.lamps.bars.visible = FX.bars; bus.lamps.barF.color.copy(bus.lamps.drl.color); bus.lamps.barR.color.copy(bus.lamps.tail.color).multiplyScalar(1.5); bus.lamps.mark.color.setRGB(1.0 * oDrl, 0.62 * oDrl, 0.2 * oDrl);
     bus.lamps.amberR.color.setRGB(0.07 + 0.93 * sigR, 0.016 + 0.5 * sigR, 0.001 + 0.06 * sigR); bus.lamps.haloR.opacity = 0.85 * sigR;
     bus.lamps.amberL.color.setRGB(0.07 + 0.93 * sigL, 0.016 + 0.5 * sigL, 0.001 + 0.06 * sigL); bus.lamps.haloL.opacity = 0.85 * sigL;
     bus.lamps.halo.opacity = 0.55 * Math.min(1.1, headK);
@@ -458,6 +496,14 @@ function start() {
     /* 내려오는 오프닝: 불이 켜지기 전의 어둠(캔버스 전체를 어둡게 했다가 서서히 밝힌다) */
     if (oVeil < 1 || veilOn) { veilOn = oVeil < 1; canvas.style.transition = veilOn ? 'none' : ''; canvas.style.opacity = (fade * oVeil).toFixed(3); }
     /* 강조선을 흐르는 빛: 2.4초마다 뒤에서 앞으로. 도시 전체를 볼 때(BMS)와 정류장에서 정보가 전해지는 동안에는 더 밝다 */
+    /* 측위의 빛의 때: 하나의 물결이 차체를 타고 내려가(PING_BODY 초, 4.45m) 그 빠르기 그대로 도로로 나간 뒤, 매끄럽게 빨라져서(PING_UP 초 동안) 도로를 따라 끝까지 간다(PING_ROAD 초). 나머지는 쉰다.
+       빠르기가 끊기지 않게: 차체를 다 내려온 순간의 빠르기에서 출발해 PING_FAR 까지 부드럽게 올린다. 세기도 한 번에 이어진다: 지붕에서 서서히 나타나, 멀리 가면서 길게 사라진다 */
+    const pingK = FX.ping && !reduce ? (sec < 99 ? smooth(1.3 + T, 2.0 + T, sec) : 1) : 0, pingT = (Number.isFinite(window.__JOURNEY_PING) ? window.__JOURNEY_PING : (time / PING_SEC) % 1) * PING_SEC;
+    const pingB = clamp(pingT / PING_BODY, 0, 1), pingS = clamp(pingT - PING_BODY, 0, PING_ROAD), pingV = (1.5 * 4.45) / PING_BODY, pingA = Math.min(1, pingS / PING_UP);   // pingV: 차체를 다 내려왔을 때의 빠르기(m/s)
+    const pingReach = 4.45 * pingB ** 1.5 + pingV * pingS + (PING_FAR - pingV) * (PING_UP * (pingA ** 3 - pingA ** 4 / 2) + Math.max(0, pingS - PING_UP)), pingFade = Math.min(1, pingT / 0.3) * (1 - pingS / PING_ROAD) ** 1.3;
+    const wave = [pingReach, pingK * 0.4 * pingFade];
+    { const live2 = sec < 99 ? smooth(1.3 + T, 2.0 + T, sec) : 1;
+      bus.setCity(FX.shine ? lerp(0.3, 1, Math.max(smooth(0.06, 0.2, p), oWave * (1 - oSleep))) : 0); bus.setPing(pingReach, pingK * 0.26 * pingFade, pingK * (0.25 + 0.75 * Math.exp(-pingT / 0.5))); }
     if (FX.flow) { const lit = sec < 99 ? smooth(1.3 + T, 2.0 + T, sec) : 1, strong = Math.max(net, smooth(TL.bit[0] - 0.01, TL.bit[0] + 0.01, p) * (1 - smooth(TL.bis[1], TL.bis[1] + 0.02, p)));
       bus.setFlow(lerp(-7, 7, (time / 2.4) % 1), reduce ? 0 : lit * (0.5 + 0.5 * strong)); }
     bus.cabin.setWake(oWake < 1 ? lerp(6.6, -7.6, oWake) : -99, oWake < 1 ? 0.1 : 1);
@@ -505,12 +551,20 @@ function start() {
 
     /* 세계는 버스에서 가까운 곳부터 열린다: 버스 주변 → 앞쪽 도로 → 길가 → 도시 전체 */
     const reveal = (20 + 8 * oOpen + 190 * oWave + 60 * smooth(0.07, 0.2, p) + 130 * smooth(0.2, 0.46, p) + 500 * smooth(0.44, 0.7, p) * (1 - 0.5 * leave)) * (1 - 0.6 * end);
-    world.update({ busX, busZ, dist: distanceAt(p), time, reveal, low: (1 - smooth(0.06, 0.2, p)) * (1 - 0.92 * oWave), sleep: oSleep, ahead: 9 * (1 - high), far, net, sig, head: headK * (1 - 0.6 * high) * (1 - 0.45 * leave) * (1 - 0.6 * hold), px: dpr * (H / 900), res: [W * dpr, H * dpr], routeK: Math.max(net, 0.5 * end, 0.85 * sel.s * nodeK) * (1 + 0.4 * sel.s), aheadK: Math.max(net, sel.s * nodeK), ping: upd.ping,
+    world.update({ busX, busZ, dist: distanceAt(p), time, reveal, low: (1 - smooth(0.06, 0.2, p)) * (1 - 0.92 * oWave), sleep: oSleep, wave, ahead: 9 * (1 - high), far, net, sig, head: headK * (1 - 0.6 * high) * (1 - 0.45 * leave) * (1 - 0.6 * hold), px: dpr * (H / 900), res: [W * dpr, H * dpr], routeK: Math.max(net, 0.5 * end, 0.85 * sel.s * nodeK) * (1 + 0.4 * sel.s), aheadK: Math.max(net, sel.s * nodeK), ping: upd.ping,
       pulseX: busX + 8 + 95 * easeIO(oPulse), pulse: sec < 99 ? Math.sin(Math.PI * oPulse) ** 0.8 * 0.55 * oJoin : 0 });
     /* 정류장 구간: 기기 화면과 정보의 빛. 상태는 모두 진행률로 정해진다 */
     stop.update({ g: p, time, dist, node: nodeAt, nodeR, camera, slot, reduce });
     const status = busStatus(p);                                                           // 노드의 표지에 적는 운행 상태
 
+    /* 젖은 노면(FX.wet): 땅을 거울로 삼아 뒤집은 자리에서 장면을 작게 한 번 그려 두고, 도로가 그것을 비춘다(world.js 의 uRefl).
+       뒤집은 카메라는 위쪽이 아래를 향하므로 좌우가 바뀐다. 그래서 화면을 옆으로 미는 값(shiftX)의 부호만 반대다 */
+    if (refl && reflOn) {
+      mir.fov = camera.fov; mir.aspect = camera.aspect; mir.near = camera.near; mir.far = camera.far; mir.setViewOffset(W, H, W * shiftX, -H * shiftY, W, H);
+      mir.position.set(camera.position.x, -camera.position.y, camera.position.z); mir.up.set(0, -1, 0); mir.lookAt(look.x, -look.y, look.z); mir.updateProjectionMatrix(); mir.updateMatrixWorld();
+      world.U.uReflM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(mir.projectionMatrix).multiply(mir.matrixWorldInverse);
+      world.U.uReflK.value = 0; world.U.uRefl.value = null; mir.layers.set(0); renderer.setRenderTarget(refl); renderer.render(scene, mir); renderer.setRenderTarget(null); world.U.uRefl.value = refl.texture; world.U.uReflK.value = 0.62;   // 그리는 동안에는 도로가 이 그림을 읽지 않게 한다
+    }
     /* 그리기: 스마트폰이 올라와 있으면 배경을 흐리게 깔고 그 위에 또렷한 것만 다시 그린다 */
     const blurK = reduce ? (stop.phone.visible ? 1 : 0) : smooth(TL.phoneIn[0], TL.phoneIn[1], p) * (1 - smooth(TL.phoneOut[0], TL.phoneOut[1], p));
     dbg.blurK = blurK; dbg.dpr = dpr; dbg.quality = quality; dbg.scene = railNow; dbg.stage = stg; dbg.slot = slot;
@@ -521,7 +575,13 @@ function start() {
       blurU.tMap.value = blurRT.texture; blurU.uK.value = blurPx; blurU.uRot.value = 0; blurU.uBoost.value = 5; renderer.setRenderTarget(blurRT2); renderer.render(blurScene, blurCam);
       blurU.tMap.value = blurRT2.texture; blurU.uK.value = blurPx * 0.55; blurU.uRot.value = 1.1; blurU.uBoost.value = 0; renderer.setRenderTarget(blurRT3); renderer.render(blurScene, blurCam);
       outU.uMix.value = smooth(0, 0.3, blurK); outU.uDim.value = 0.42 * blurK; renderer.setRenderTarget(null); renderer.render(outScene, blurCam);
+      if (post) bloom();
       renderer.autoClear = false; renderer.clearDepth(); camera.layers.set(SHARP); renderer.render(scene, camera); renderer.autoClear = true;
+    } else if (post) {
+      /* 빛 번짐은 장면에만 건다. 스마트폰·안내기 화면·노드 표지(SHARP)는 그 뒤에 그려서 번지지 않게 한다:
+         밝은 화면 전체가 번지면 하얗게 날아가 글자가 뭉개진다(BIS 의 밝은 스마트폰 화면에서 그랬다, 2026-12-18) */
+      camera.layers.set(0); renderer.render(scene, camera); bloom();
+      renderer.autoClear = false; camera.layers.set(SHARP); renderer.render(scene, camera); renderer.autoClear = true;
     } else { camera.layers.set(0); camera.layers.enable(SHARP); renderer.render(scene, camera); }
 
     /* 노드의 표지(상태 카드): 3D 노드의 화면 위치 옆에 붙는다. 화면 밖이거나, 버스 안에 들어와 있거나, 스마트폰에 가려지는 자리에서는 숨긴다.
@@ -568,7 +628,7 @@ function start() {
   }
   /* 버스 실내 모델을 기다렸다가 첫 장면을 그린다(그동안은 가운데 로고가 보인다). 2.5초 안에 오지 않으면 코드로 만든 실내로 먼저 시작하고, 모델은 도착하는 대로 바뀐다 */
   /* 로딩 화면의 진행률: 실내 모델을 받은 정도(80%) + 서체(12%) + 미리 그려 두기(8%). 숫자와 막대는 그 값을 향해 고르게 따라간다(다 받아 둔 재방문에서는 0.4초쯤에 지나간다) */
-  const load = { model: 0, fonts: 0, warm: 0, shown: 0, last: 0 }, loadBar = $('.loader__bar i'), loaderEl = $('.loader');
+  const load = { model: 0, fonts: 0, warm: 0, shown: 0, last: 0 }, loaderEl = $('.loader');
   const wait = (ms) => new Promise((res) => setTimeout(res, ms));
   const cabinModel = bus.cabin.loadModel((k) => { load.model = Math.max(load.model, k * 0.97); });
   /* 스마트폰의 도착 카드에 넣을 버스 그림: 이 페이지의 3D 버스를 한 번 찍어 둔다(실내 모델이 온 뒤). 실패하면 간단한 그림이 쓰인다 */
@@ -611,14 +671,13 @@ function start() {
   const tickLoad = (now) => {
     const dtl = Math.min(0.05, (now - (load.last || now)) / 1000); load.last = now;
     if (load.model === 1 && load.fonts === 1 && !load.warm && load.shown >= 0.915) { warmUp(); warmed = true; load.warm = 1; }   // 막대가 92% 에 닿은 뒤에 한다(이 일을 하는 동안에는 화면이 잠깐 멈춘다)
-    load.shown = Math.min(0.8 * load.model + 0.12 * load.fonts + 0.08 * load.warm, load.shown + dtl / 0.4);
-    if (loadBar) loadBar.style.transform = `scaleX(${load.shown.toFixed(3)})`;
+    load.shown = Math.min(0.8 * load.model + 0.12 * load.fonts + 0.08 * load.warm, load.shown + dtl / 0.9);
     if (loaderEl) loaderEl.style.setProperty('--k', `${(load.shown * 100).toFixed(1)}%`);                 // 로고가 받은 만큼 왼쪽부터 밝아진다(journey.css 의 .loader__logo)
     if (load.warm && load.shown >= 0.999) { last = performance.now(); requestAnimationFrame(frame); } else requestAnimationFrame(tickLoad);
   };
   requestAnimationFrame(tickLoad);
   const dbg = { blurK: 0, scene: 0, stage: null };
-  window.__journey = { dbg, FX, cabinModel, stop, inquiry, G, TL, STOPS, goStop, stepBy, seek(v) { play = null; jumpTo = null; fadeTarget = 1; pTarget = clamp(v, 0, G); p = reduce ? nearest(pTarget) : pTarget; }, get stopNow() { return stopNow; }, get playing() { return !!play || jumpTo !== null || fade < 0.999; }, get rate() { return play ? play.rate : 0; }, transferU, busStatus, sel, nodeAt, playOpening, minGap: world.minGap, get p() { return p; }, get frames() { return frames; }, get dist() { return distanceAt(p); }, set born(v) { born = v; }, bus, camera, renderer, signal };
+  window.__journey = { dbg, FX, get reflOn() { return reflOn; }, cabinModel, stop, inquiry, G, TL, STOPS, goStop, stepBy, seek(v) { play = null; jumpTo = null; fadeTarget = 1; pTarget = clamp(v, 0, G); p = reduce ? nearest(pTarget) : pTarget; }, get stopNow() { return stopNow; }, get playing() { return !!play || jumpTo !== null || fade < 0.999; }, get rate() { return play ? play.rate : 0; }, transferU, busStatus, sel, nodeAt, playOpening, minGap: world.minGap, get p() { return p; }, get frames() { return frames; }, get dist() { return distanceAt(p); }, set born(v) { born = v; }, bus, camera, renderer, signal };
 }
 
 /* 글꼴이 실제로 불러와졌는지 확인해 화면에 알린다 */
