@@ -146,6 +146,8 @@ function busStatus(p) {
   return { state: stopped ? '도착' : soon ? '곧 도착 예정' : '운행 중', code: stopped ? 'arrive' : soon ? 'soon' : 'run', next, seg, stopped };
 }
 /* 진행 내비게이션의 다섯 구간이 시작하는 진행률: LIVEBUS · BMS · BIT · BIS · CONTACT */
+const FIT_BOX = [[0.5, 0.71], [0.42, 0.7], [0.32, 0.84], [0.295, 0.365], [0.5, 0.72]];   // 세로 화면에서 장면마다 꼭 보여야 하는 세로 범위(기준 화면 390×800 에서의 위치, 0 = 맨 위): 버스 / 표지와 버스 / 표지에서 안내기 받침까지 / BIS 의 표지 줄 / 버스
+const FIT_AT = [[0.075, 0.755], [1.002, 1.36], [1.535, 1.67], [1.88, 2.2]];                 // 장면 사이(문구가 없는 구간)에서 위의 맞춤을 이어 준다
 const SCENE_AT = [0, 0.64, 1.0, 1.6, 2.06, G];   // 세로 화면의 BIS 에서는 위쪽 문구와 겹치지 않게 지붕 가까이 내린다
 
 /* 문구: 한 번에 하나만. 들어올 때는 글자마다 짧은 시간차, 나갈 때는 전체가 함께 */
@@ -283,14 +285,19 @@ function start() {
   const PX_MAX = mobile ? 1.7e6 : 2.6e6, dprCap = mobile ? 1.5 : 2;
   let W = 1, H = 1, dpr = 1, quality = 1;
   /* BIS 문구가 차지하는 자리(글자 기준): 가운데에 서는 스마트폰이 문구를 덮지 않게 하고, 노드의 표지를 왼쪽에 둘 수 있는지 볼 때 쓴다 */
-  const bisCopy = document.querySelector('.copy[data-scene="4"]'), copyBox = { right: 0, top: 0, bottom: 0, railTop: 1e9 }, rail = $('.rail');
+  const bisCopy = document.querySelector('.copy[data-scene="4"]'), copyBox = { right: 0, top: 0, bottom: 0, railTop: 1e9 }, rail = $('.rail'), copyBot = [0, 0, 0, 0, 0];
   const measureCopy = () => { if (!bisCopy) return; const sr = stage.getBoundingClientRect(), rg = document.createRange(); let r = 0, t = 1e9, b = 0;
     bisCopy.querySelectorAll('.copy__name, .copy__head, .copy__desc').forEach((el) => { rg.selectNodeContents(el); for (const q of rg.getClientRects()) { if (q.width < 1) continue; r = Math.max(r, q.right - sr.left); t = Math.min(t, q.top - sr.top); b = Math.max(b, q.bottom - sr.top); } });
-    copyBox.right = r; copyBox.top = t; copyBox.bottom = b; copyBox.railTop = rail ? rail.getBoundingClientRect().top - sr.top : 1e9; };
+    copyBox.right = r; copyBox.top = t; copyBox.bottom = b; copyBox.railTop = rail ? rail.getBoundingClientRect().top - sr.top : 1e9;
+    document.querySelectorAll('.copy[data-scene]').forEach((el, i) => { let bb = 0;                                    // 장면마다 문구(버튼 포함)의 아래 끝: 세로 화면에서 장면을 그 아래 빈 자리에 맞춘다(frame 의 fit)
+      el.querySelectorAll('.copy__name, .copy__head, .copy__desc').forEach((q) => { rg.selectNodeContents(q); for (const k of rg.getClientRects()) if (k.width >= 1) bb = Math.max(bb, k.bottom - sr.top); });
+      const cta = el.querySelector('.cta'); if (cta) bb = Math.max(bb, cta.getBoundingClientRect().bottom - sr.top);
+      if (i < copyBot.length) copyBot[i] = bb; }); };
   const resize = () => { W = stage.clientWidth; H = stage.clientHeight; dpr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, dprCap, Math.max(1, Math.sqrt(PX_MAX / Math.max(1, W * H)))) * quality); renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
     blurRT.setSize(Math.max(4, Math.round(W * dpr)), Math.max(4, Math.round(H * dpr))); blurRT2.setSize(Math.max(4, Math.round(W * dpr * 0.5)), Math.max(4, Math.round(H * dpr * 0.5))); blurRT3.setSize(Math.max(4, Math.round(W * dpr * 0.5)), Math.max(4, Math.round(H * dpr * 0.5))); blurU.uPx.value.set(1 / Math.max(1, W), 1 / Math.max(1, H)); measureCopy(); };
   new ResizeObserver(resize).observe(stage); resize();
   document.fonts?.ready.then(() => { stop.redraw(); bus.setSign(); measureCopy(); });
+  window.addEventListener('journey:layout', () => requestAnimationFrame(measureCopy));
 
   /* 입력 */
   const ptr = { x: 0, y: 0, sx: 0, sy: 0, px: -100, py: -100, on: false };
@@ -485,6 +492,18 @@ function start() {
     const far = Math.max((0.16 + (ign ? 0.45 * oWave : 0.3 * (1 - smooth(1.5, 2.6, sec)) * oJoin)) * (1 - leave), smooth(0.14, 0.36, p)) * (1 - 0.72 * end), net = smooth(0.64, 0.84, p) * (1 - leave), sig = smooth(0.52, 0.74, p) * (1 - leave), high = smooth(0.5, 0.74, p) * (1 - leave);
     const par = reduce ? 0 : (1 - 0.6 * high) * (1 - 0.86 * hold) * (1 - oCam);          // 정류장 구간에서는 전경의 기기가 흔들리지 않게 시선 반응을 줄인다
     const ax = lerp(busX, STOP.x, hold), az0 = lerp(busZ, STOP.z, hold);
+    /* 세로 화면 맞춤(2026-12-18): 세로 구도는 390×800 쯤을 기준으로 잡았다. 카카오톡 같은 앱 안 브라우저나 작은 휴대폰처럼 보이는 높이가 낮으면
+       문구와 아래 내비게이션 사이의 빈 자리가 좁아져 장면이 문구·내비게이션과 겹친다. 그래서 장면마다 '꼭 보여야 하는 범위'(FIT_BOX, 기준 화면에서의 세로 위치)가
+       지금 화면의 빈 자리 안에 들어오도록, 필요한 만큼만 물러나고(화각) 위아래로 옮긴다(vs). 자리가 넉넉하면 아무것도 바꾸지 않는다 */
+    if (narrow > 0.001 && copyBot[0] > 0) {
+      const a0 = 0.5 + c.vs, botAll = (Math.min(0.97 * H, copyBox.railTop) - 12) / H; let fz = 0, fd = 0;
+      for (let i = 0; i < 5; i++) {
+        const wt = (i ? smooth(FIT_AT[i - 1][0], FIT_AT[i - 1][1], p) : 1) * (i < 4 ? 1 - smooth(FIT_AT[i][0], FIT_AT[i][1], p) : 1); if (wt <= 0) continue;
+        const top = (copyBot[i] + (i === 3 ? 6 : 10)) / H, bot = i === 3 ? (copyBot[i] + 60) / H : botAll, [s0, s1] = FIT_BOX[i];
+        const z = clamp((bot - top) / (s1 - s0), 0.6, 1), b0 = a0 + (s0 - a0) * z, b1 = a0 + (s1 - a0) * z, d = b0 < top ? top - b0 : b1 > bot ? bot - b1 : 0;
+        fz += wt * z; fd += wt * d; }
+      const z = lerp(1, fz, narrow); c.fov = (Math.atan(Math.tan((c.fov * Math.PI) / 360) / z) * 360) / Math.PI; c.vs += fd * narrow;
+    }
     const az = ((c.az - ptr.sx * 2.6 * par) * Math.PI) / 180, h = c.h + ptr.sy * 0.45 * par;
     camera.position.set(ax + Math.cos(az) * c.r, Math.max(0.45, h), az0 + Math.sin(az) * c.r);
     look.set(ax + c.lx, c.ly, az0 + c.lz);
@@ -514,7 +533,8 @@ function start() {
     const stg = bisStage(p, reduce), PHONE_AR = 0.0764 / 0.1584, BODY = 0.1584 / 0.156;
     const topMin = 0.06 * H, botMax = Math.min(0.93 * H, copyBox.railTop - 34), bodyH = Math.max(0.4 * H, Math.min(0.8 * H, botMax - topMin)) * (1 + 0.04 * stg.zoom), cyW = botMax - bodyH / 2;
     const halfPhone = bodyH * PHONE_AR * 0.5, phoneCx = Math.max(W / 2, copyBox.right + Math.min(40, W * 0.025) + halfPhone);
-    const slot = { nx: lerp((phoneCx / W) * 2 - 1, 0.0, narrow) - 2 * c.shift * (1 - narrow), ny: lerp(1 - (2 * cyW) / H, -0.25, narrow) + 2 * c.vs, size: lerp(bodyH / BODY / H, 0.5, narrow), side: narrow > 0.5 ? 0 : 1 };
+    const pTop = copyBot[3] > 0 ? copyBot[3] + 70 : 0.37 * H, pBot = Math.max(pTop + 0.3 * H, Math.min(0.93 * H, copyBox.railTop - 14)), bodyN = Math.min(0.508 * H, pBot - pTop), cyN = (pTop + pBot) / 2;   // 세로 화면: 문구와 표지 한 줄 아래부터 내비게이션 위까지. 자리가 좁으면 그만큼 작아진다
+    const slot = { nx: lerp((phoneCx / W) * 2 - 1, 0.0, narrow) - 2 * c.shift * (1 - narrow), ny: lerp(1 - (2 * cyW) / H, 1 - (2 * cyN) / H, narrow) + 2 * c.vs, size: lerp(bodyH / BODY / H, bodyN / BODY / H, narrow), side: narrow > 0.5 ? 0 : 1 };
 
     /* 조명은 버스를 따라간다. 오프닝에서는 빛이 지나간 곳부터 차체가 밝아진다(지나가기 전에도 형태는 보인다) */
     const { key, rim, glow } = world.lights;
@@ -598,7 +618,7 @@ function start() {
       const sx = (pr.x * 0.5 + 0.5) * W, sy = (-pr.y * 0.5 + 0.5) * H;
       let show = nodeK > 0.5 && pr.z < 1 && sx > 4 && sx < W - 4 && sy > 28 && sy < H - 28, tagSide = 0;
       if (!sel.w) { sel.w = tag.offsetWidth; sel.h = tag.offsetHeight; }
-      const gap = nodePx + 4, up = sel.h - 6 + nodePx * 0.5 * (1 - narrow), tagY = clamp(lerp(sy - sel.h / 2, sy - up, leave), 6, H - sel.h - 6);   // 정류장에서는 카드를 노드 위쪽으로 올려, 노드에서 떠나는 빛의 경로가 카드를 지나지 않게 한다
+      const gap = nodePx + 4, up = sel.h - 6 + nodePx * 0.5 * (1 - narrow), tagY = clamp(lerp(sy - sel.h / 2, sy - up, leave), narrow > 0.5 && stop.phone.visible ? copyBot[3] + 8 : 6, H - sel.h - 6);   // 정류장에서는 카드를 노드 위쪽으로 올려, 노드에서 떠나는 빛의 경로가 카드를 지나지 않게 한다
       if (show && stop.phone.visible) {                                                     // 스마트폰과 겹치면: 노드가 가려지면 표지를 내리고, 표지만 겹치면 노드의 왼쪽에 둔다. 왼쪽에도 자리가 없으면(문구) 내린다
         const hh = slot.size * H * 0.5 * BODY, hw = hh * PHONE_AR; pr.copy(stop.phone.position).project(camera);
         const cx = (pr.x * 0.5 + 0.5) * W, cy = (-pr.y * 0.5 + 0.5) * H, hits = (x0) => x0 + sel.w > cx - hw - 8 && x0 < cx + hw + 8 && tagY + sel.h > cy - hh - 8 && tagY < cy + hh + 8;
@@ -688,7 +708,7 @@ function reportFonts() {
     const termina = loaded(/termina/i), free = loaded(/freesentation/i);
     root.dataset.termina = termina ? 'loaded' : 'fallback'; root.dataset.freesentation = free ? 'loaded' : 'fallback';
     const note = $('.fontnote');
-    if (note && (!termina || !free)) note.textContent = `대체 서체 표시 중(${[!termina && 'Termina', !free && 'Freesentation'].filter(Boolean).join(', ')} 미적용)`;
+    if (note && (!termina || !free)) { root.classList.add('has-fontnote'); note.textContent = `대체 서체 표시 중(${[!termina && 'Termina', !free && 'Freesentation'].filter(Boolean).join(', ')} 미적용)`; window.dispatchEvent(new Event('journey:layout')); }   // 안내가 생기면 내비게이션이 올라가므로 자리를 다시 잰다
   });
 }
 

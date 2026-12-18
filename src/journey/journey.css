@@ -192,7 +192,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
 @media (max-width: 760px), (max-aspect-ratio: 1/1) {
   .copy { top: calc(var(--pad) + 64px); width: auto; right: var(--pad); transform: none; }
   .copy__head { font-size: clamp(27px, 7.4vw, 40px); }
-  .rail { bottom: calc(var(--pad) + 46px); }
+  .rail { bottom: calc(var(--pad) + 4px); }
+  .has-fontnote .rail { bottom: calc(var(--pad) + 46px); }   /* 대체 서체 안내가 있을 때만 그 자리를 비운다(없는데도 비워서 아래가 검게 남고 장면 자리가 좁았다) */
   .rail button { padding: 12px 2px 4px 0; gap: 5px; }
   .rail__name { font-size: 10px; letter-spacing: 0.02em; }
   .rail__no { font-size: 9.5px; }
@@ -204,10 +205,17 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
   .cta { min-height: 52px; }
   .to-contact { font-size: 14.5px; }
   .fontnote { left: var(--pad); text-align: left; font-size: 12px; }
-  .scroll-hint { bottom: calc(var(--pad) + 112px); }
+  .scroll-hint { bottom: calc(var(--pad) + 70px); }
+  .has-fontnote .scroll-hint { bottom: calc(var(--pad) + 112px); }
 }
 @media (min-width: 761px) and (max-width: 1100px) and (min-aspect-ratio: 1/1) {
   .fontnote { bottom: auto; top: calc(var(--pad) + 40px); }   /* 이 폭에서는 아래쪽 내비게이션과 겹쳐서 위로 올린다(서체를 못 불러왔을 때만 보이는 안내) */
+}
+/* 높이가 낮은 세로 화면(카카오톡 같은 앱 안 브라우저, 작은 휴대폰): 문구를 조금 줄여 장면이 설 자리를 넓힌다. 장면 쪽 맞춤은 main.js 의 '세로 화면 맞춤' */
+@media (max-height: 700px) and (max-aspect-ratio: 1/1) {
+  .copy { top: calc(var(--pad) + 54px); }
+  .copy__head { margin-top: 10px; font-size: clamp(24px, 6.7vw, 34px); }
+  .copy__desc { margin-top: 10px; font-size: 14.5px; line-height: 1.55; }
 }
 @media (prefers-reduced-motion: reduce) {
   .copy.is-on .ch, .copy.is-on .copy__name, .copy.is-on .copy__desc { transition: opacity 0.3s; transform: none; }
