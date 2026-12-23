@@ -11,6 +11,9 @@ import { buildEnvironment, buildWorld } from './world.js';
 import { buildStop, TL, ROUTE, transferU, nodeEmph, bisStage } from './stop.js';
 import { buildNode } from './node.js';
 import { setupInquiry } from './inquiry.js';
+import { setupLineup } from './lineup.js';
+import { buildWithus, WU, poseOf } from './withus.js';
+import { WITHUS } from './withus.config.js';
 
 const $ = (s) => document.querySelector(s);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -54,8 +57,8 @@ const KEYS = [
   { p: 1.54, ...BIT_W(), n: BIT_N() },
   { p: 1.66, ...BIS_W(), n: BIS_N() },                                                    // BIS: 물러나며 전경에 스마트폰이 올라온다. 안내기는 옆으로, 버스는 배경으로
   { p: 1.9, ...BIS_W(), n: BIS_N() },
-  { p: 2.06, az: 58, r: 18, h: 2.6, lx: 1.5, ly: 1.5, lz: 0, fov: 31, shift: 0.08 },      // 다시 출발하는 같은 버스를 따라간다
-  { p: 2.22, az: 37, r: 18.6, h: 2.2, lx: 0.2, ly: 1.5, lz: 0, fov: 30, shift: 0.13 },    // 도입 문의 제안: 안정적인 전면 3/4
+  { p: 2.04, az: 84, r: 30, h: 2.8, lx: 4, ly: 2.6, lz: 0, fov: 30, shift: 0 },           // 다시 출발하는 버스를 옆에서 따라간다. 여기서부터 카메라는 WITH US 배너 앞으로 옮겨 간다(frame 의 wuPin: 배너에 고정된 정면 구도)
+  { p: 2.33, az: 37, r: 18.6, h: 2.2, lx: 0.2, ly: 1.5, lz: 0, fov: 30, shift: 0.13 },    // 도입 문의 제안: 안정적인 전면 3/4
   { p: G, az: 37, r: 18.6, h: 2.2, lx: 0.2, ly: 1.5, lz: 0, fov: 30, shift: 0.13 },
 ];
 function BIT_W() { return { az: 29.6, r: 24.6, h: 1.75, lx: 10.96, ly: 2.5, lz: 1.82, fov: 31, shift: 0.04 }; }   // 1.3배로 키운 안내기의 패널까지 들어오게 시선을 올렸다
@@ -109,20 +112,27 @@ const stopHold = (p) => smooth(1.265, 1.35, p) * (1 - smooth(TL.depart, TL.depar
 const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const gauss = (x, c, w) => Math.exp(-(((x - c) / w) ** 2));
 
-/* ── 진행 방식: 휠 한 번(쓸어 넘기기 한 번, 방향키 한 번)에 한 장면씩 넘어간다. 다섯 지점은 내비게이션과 같다 ──
+/* ── 진행 방식: 휠 한 번(쓸어 넘기기 한 번, 방향키 한 번)에 한 장면씩 넘어간다. 여섯 지점은 내비게이션과 같다 ──
    지점 사이는 정해진 빠르기로 재생된다. 진행률이 정하는 것(구도·문구·주행·전달·기기 화면)은 그대로다.
    BIT 와 BIS 의 지점은 정보가 갱신된 뒤의 자리라서, 장면에 들어서면 빛이 가서 닿고 화면이 바뀌는 과정이 한 번 흐른 뒤 선다 */
-export const STOPS = [0, 0.9, 1.534, 1.872, G];
+/* WITH US(2026-12-21): 다시 출발한 버스가 유리 배너(withus.js 의 WU)의 한가운데 뒤에 오는 때가 다섯 번째 지점이다(약 2.18).
+   wuPin: 카메라가 버스를 떠나 배너 앞의 정면 구도에 고정되는 정도. 버스는 그 사이에 왼쪽에서 들어와 배너 뒤로 지나간다 */
+export const P_WU = TL.depart + Math.sqrt((WU.x - STOP.x) / 400);
+const WU_BLUR = 0.3, WU_DIM = 0.42, WU_FROST = 24;   // WITH US 에서 배너 뒤의 장면을 흐리는 정도(스마트폰 장면을 1 로 본 비율)와 어둡게 하는 정도(0 이면 그대로), 유리 타일이 덮은 자리를 더 뿌옇게 하는 반지름(px)
+const wuPin = (p) => smooth(1.97, 2.11, p) * (1 - smooth(P_WU + 0.025, P_WU + 0.12, p));
+export const STOPS = [0, 0.9, 1.534, 1.872, P_WU, G];
 /* ── 장면 이동 시간(초). 서비스별 빠르기는 여기 숫자만 바꾸면 된다 ──
-   앞에서부터: 첫 화면→BMS, BMS→BIT, BIT→BIS, BIS→문의. 되돌아갈 때는 BACK_RATE 를 곱한 시간이 걸린다.
-   FAST_RATE: 이동 중에 같은 방향으로 한 번 더 넘기면 남은 길을 이 배수로 빨리 감는다(1 이면 빨리 감지 않는다) */
+   앞에서부터: 첫 화면→BMS, BMS→BIT, BIT→BIS, BIS→WITH US, WITH US→문의. 되돌아갈 때는 BACK_RATE 를 곱한 시간이 걸린다.
+   FAST_RATE: 이동 중에 같은 방향으로 한 번 더 넘기면 남은 길을 이 배수로 빨리 감는다(1 이면 빨리 감지 않는다).
+   FAST_MAX : 빨리 감는 중에 또 넘기면 이 배수가 된다(그 이상은 빨라지지 않는다). 몇 번을 넘겨도 다음 지점에서 선다. 장면을 건너뛰지 않는다 */
 const STEP_SEC = [
   4.8,   // 02 BMS  : 출발, 측면 주행, 도시 진입
   7.6,   // 03 BIT  : 도시 위에서 정류장으로 내려가, 빛이 가서 닿고 '도착'
   6.1,   // 04 BIS  : 스마트폰이 올라오고, 빛이 가서 닿고 새 화면
-  4.3,   // 05 문의 : 스마트폰이 내려가고 버스가 다시 출발
+  4.4,   // 05 WITH US : 스마트폰이 내려가고 버스가 다시 출발해, 유리 배너의 뒤로 지나간다
+  3.8,   // 06 문의 : 배너를 떠나 다시 버스를 따라간다
 ];
-const BACK_RATE = 0.65, FAST_RATE = 1.8;
+const BACK_RATE = 0.65, FAST_RATE = 1.8, FAST_MAX = 3;
 /* 한 장면 안에서의 시간 배분(비율만 쓴다): [이 진행률부터, 진행률 1 을 지나는 데 드는 상대 시간]. 예: BIT 는 정류장으로 내려가기 59% + 전달 41% */
 const TCUTS = [[0, 3.56], [1.0, 7], [TL.bit[0], 14], [TL.bit[1], 11.8], [TL.bis[0], 12], [TL.bis[1], 5.24], [G, 0]];
 const rawT = (p) => { let t = 0; for (let i = 0; i < TCUTS.length - 1; i++) t += (clamp(p, TCUTS[i][0], TCUTS[i + 1][0]) - TCUTS[i][0]) * TCUTS[i][1]; return t; };
@@ -134,7 +144,7 @@ const fromT = (t) => { let k = 0; while (k < STOPS.length - 2 && t > SEC_AT[k + 
 /* 한 번의 이동: 부드럽게 출발해(15%) 고른 빠르기로 가다가 부드럽게 선다(22%) */
 const glide = (x) => { const a = 0.15, b = 0.22, v = 1 / (1 - a / 2 - b / 2); return x <= 0 ? 0 : x >= 1 ? 1 : x < a ? (v * x * x) / (2 * a) : x < 1 - b ? v * (x - a / 2) : 1 - (v * (1 - x) * (1 - x)) / (2 * b); };
 /* 정보 노드의 높이(m): BMS 에서는 도시 위로 높이, 정류장에서는 버스 지붕 가까이. [가로 화면, 세로 화면] */
-const NODE_Y = { city: 9.2, bit: [5.1, 5.6], bis: [5.1, 3.98] };
+const NODE_Y = { city: 9.2, bit: [5.1, 5.6], bis: [5.1, 3.98] };   // 세로 화면의 BIS 에서는 위쪽 문구와 겹치지 않게 지붕 가까이 내린다
 
 /* 이 버스의 운행 상태(시연용 예시). 노드의 표지가 쓰고, BIT·스마트폰 화면과 같은 기준이다.
    정류장의 자리(m): 시청 앞 0 → 중앙시장 300 → 라이브 정류장(정차하는 곳) → 도서관 */
@@ -145,10 +155,13 @@ function busStatus(p) {
   const seg = stopped ? 1 : clamp((d - STOPS_AT[next - 1]) / (STOPS_AT[next] - STOPS_AT[next - 1]), 0, 1);
   return { state: stopped ? '도착' : soon ? '곧 도착 예정' : '운행 중', code: stopped ? 'arrive' : soon ? 'soon' : 'run', next, seg, stopped };
 }
-/* 진행 내비게이션의 다섯 구간이 시작하는 진행률: LIVEBUS · BMS · BIT · BIS · CONTACT */
-const FIT_BOX = [[0.5, 0.71], [0.42, 0.7], [0.32, 0.84], [0.295, 0.365], [0.5, 0.72]];   // 세로 화면에서 장면마다 꼭 보여야 하는 세로 범위(기준 화면 390×800 에서의 위치, 0 = 맨 위): 버스 / 표지와 버스 / 표지에서 안내기 받침까지 / BIS 의 표지 줄 / 버스
-const FIT_AT = [[0.075, 0.755], [1.002, 1.36], [1.535, 1.67], [1.88, 2.2]];                 // 장면 사이(문구가 없는 구간)에서 위의 맞춤을 이어 준다
-const SCENE_AT = [0, 0.64, 1.0, 1.6, 2.06, G];   // 세로 화면의 BIS 에서는 위쪽 문구와 겹치지 않게 지붕 가까이 내린다
+const FIT_BOX = [[0.5, 0.71], [0.42, 0.7], [0.32, 0.84], [0.295, 0.365], null, [0.5, 0.72]];   // 세로 화면에서 장면마다 꼭 보여야 하는 세로 범위(기준 화면 390×800 에서의 위치, 0 = 맨 위): 버스 / 표지와 버스 / 표지에서 안내기 받침까지 / BIS 의 표지 줄 / (WITH US 는 배너에 맞춘 구도를 따로 계산한다) / 버스
+const FIT_AT = [[0.075, 0.755], [1.002, 1.36], [1.535, 1.67], [1.88, 2.1], [2.2, 2.32]];                 // 장면 사이(문구가 없는 구간)에서 위의 맞춤을 이어 준다
+/* 아래 내비게이션의 진행 막대와 켜진 항목(2026-12-22): 휠이 서는 지점(STOPS)과 재생 시간에 묶는다.
+   지점에 서면 막대가 그 항목의 칸 끝까지 차 있다(첫 장면은 첫 칸, 마지막 장면은 끝까지). 지점 사이를 가는 동안에는 다음 칸이 재생 시간에 비례해 차오르고,
+   켜진 항목은 어느 이동에서나 절반 지점에서 바뀐다(다음 장면의 문구가 그보다 먼저 나타나는 BIS 만은 문구와 함께 바뀐다: 문구와 항목이 어긋나 보이지 않게). 예전에는 따로 둔 경계값으로 계산해서, 지점에 섰을 때 막대 끝의 자리와 항목이 바뀌는 때가 장면마다 달랐다 */
+const COPY_FROM = [...document.querySelectorAll('.copy[data-scene]')].map((el) => +el.dataset.from);   // 장면마다 문구가 나타나는 진행률(index.html 의 data-from)
+const railAt = (p) => { const t = toT(p); let k = 0; while (k < STOPS.length - 2 && t >= SEC_AT[k + 1] - 1e-9) k++; const u = clamp((t - SEC_AT[k]) / STEP_SEC[k], 0, 1); return { now: u >= 0.5 || p >= COPY_FROM[k + 1] ? k + 1 : k, bar: (k + 1 + u) / STOPS.length }; };
 
 /* 문구: 한 번에 하나만. 들어올 때는 글자마다 짧은 시간차, 나갈 때는 전체가 함께 */
 function setupCopy() {
@@ -197,7 +210,8 @@ function start() {
   const navType = performance.getEntriesByType?.('navigation')[0]?.type || 'navigate';
   const restoring = navType === 'back_forward' || navType === 'reload';
   const forceOpening = new URLSearchParams(window.location.search).has('opening');        // 확인용: ?opening 을 붙이면 다시 본다
-  const savedStop = restoring ? clamp(parseInt(memory.get('lb:journey-stop'), 10) || 0, 0, STOPS.length - 1) : 0;   // 새로고침·뒤로 가기: 보고 있던 장면에서 다시 선다
+  const deepLineup = window.location.hash === '#lineup';                                   // 주소 끝이 #lineup 이면 장비 라인업이 열린 채로 시작한다(lineup.js). 닫았을 때 BIT 장면이 보이게 그 지점에 선다
+  const savedStop = deepLineup ? 2 : restoring ? clamp(parseInt(memory.get('lb:journey-stop'), 10) || 0, 0, STOPS.length - 1) : 0;   // 새로고침·뒤로 가기: 보고 있던 장면에서 다시 선다
   const playOpening = forceOpening || (!reduce && navType !== 'back_forward' && savedStop === 0);
   root.classList.add('is-step');                                                          // 페이지는 스크롤되지 않는다(journey.css)
 
@@ -217,6 +231,22 @@ function start() {
   const world = buildWorld(THREE, scene, { mobile, bodyGeometry, path });
   const stop = buildStop(THREE, scene, STOP);
   const node = buildNode(THREE, scene);
+  /* WITH US 의 유리 배너와, 그 위에 얹는 타일별 요소: 타일의 내용(심벌·이름)을 HTML 로 그리고(withus.js 의 fill·place: 3D 의 해상도와 상관없이 또렷하다) 포인터를 받는다
+     (주소가 있는 기관의 칸은 새 창으로 열고, 마지막 칸은 문의 양식을 연다) */
+  const withus = buildWithus(THREE, scene, { mobile, sharpLayer: 1 }); let wuTall = false;   // sharpLayer 1 = 아래의 SHARP(빛 번짐 뒤에 그리는 층)
+  const wuHot = document.createElement('div'); wuHot.className = 'wu-hot'; stage.appendChild(wuHot); let wuCells = [];
+  const wuLayout = (tall) => { wuTall = tall; withus.setTall(tall); wuHot.textContent = '';
+    wuCells = withus.cells().map((c) => { let el;
+      if (c.org && c.org.url) { el = document.createElement('a'); el.href = c.org.url; el.target = '_blank'; el.rel = 'noopener'; el.setAttribute('aria-label', `${c.org.name} 서비스 화면 열기(새 창)`); }
+      else if (c.org) { el = document.createElement('div'); }                                                           // 주소가 없는 기관: 포인터에만 반응한다(불이 켜진다)
+      else { el = document.createElement('button'); el.type = 'button'; el.setAttribute('aria-label', c.next.sub); el.addEventListener('click', () => inquiry.show(el)); }
+      el.className = 'wu-hot__a'; if (el.tagName !== 'DIV') el.tabIndex = -1; wuHot.appendChild(el); withus.fill(el, c.i, tall);   // 링크·버튼은 지점에 섰을 때만 Tab 으로 갈 수 있다
+      el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') withus.hover(c.i, true); }); el.addEventListener('pointerleave', () => withus.hover(c.i, false));
+      el.addEventListener('focus', () => withus.hover(c.i, true)); el.addEventListener('blur', () => withus.hover(c.i, false));
+      return { c, el }; }); wuHotOn = false; wuHot.classList.remove('is-on'); };
+  let wuHotOn = false, wuM = 0;                                                             // wuM: 타일이 제자리에 섰을 때 1m 가 화면에서 몇 px 인지(내용 요소의 크기 기준)
+  wuLayout(stage.clientWidth / Math.max(1, stage.clientHeight) < 0.9);
+  document.querySelectorAll('[data-withus-n]').forEach((el) => { el.textContent = WITHUS.orgs.length; });
 
   /* BIS 장면의 배경 흐림: 스마트폰이 올라오면 그 뒤의 장면을 한 번 그려 흐리게 깔고, 스마트폰·노드·전달의 빛만 그 위에 또렷하게 그린다.
      또렷하게 남길 것은 1번 층(layer)에 둔다. 흐림이 없을 때는 두 층을 한 번에 그린다 */
@@ -285,7 +315,7 @@ function start() {
   const PX_MAX = mobile ? 1.7e6 : 2.6e6, dprCap = mobile ? 1.5 : 2;
   let W = 1, H = 1, dpr = 1, quality = 1;
   /* BIS 문구가 차지하는 자리(글자 기준): 가운데에 서는 스마트폰이 문구를 덮지 않게 하고, 노드의 표지를 왼쪽에 둘 수 있는지 볼 때 쓴다 */
-  const bisCopy = document.querySelector('.copy[data-scene="4"]'), copyBox = { right: 0, top: 0, bottom: 0, railTop: 1e9 }, rail = $('.rail'), copyBot = [0, 0, 0, 0, 0];
+  const bisCopy = document.querySelector('.copy[data-scene="4"]'), copyBox = { right: 0, top: 0, bottom: 0, railTop: 1e9 }, rail = $('.rail'), copyBot = [0, 0, 0, 0, 0, 0];
   const measureCopy = () => { if (!bisCopy) return; const sr = stage.getBoundingClientRect(), rg = document.createRange(); let r = 0, t = 1e9, b = 0;
     bisCopy.querySelectorAll('.copy__name, .copy__head, .copy__desc').forEach((el) => { rg.selectNodeContents(el); for (const q of rg.getClientRects()) { if (q.width < 1) continue; r = Math.max(r, q.right - sr.left); t = Math.min(t, q.top - sr.top); b = Math.max(b, q.bottom - sr.top); } });
     copyBox.right = r; copyBox.top = t; copyBox.bottom = b; copyBox.railTop = rail ? rail.getBoundingClientRect().top - sr.top : 1e9;
@@ -294,7 +324,7 @@ function start() {
       const cta = el.querySelector('.cta'); if (cta) bb = Math.max(bb, cta.getBoundingClientRect().bottom - sr.top);
       if (i < copyBot.length) copyBot[i] = bb; }); };
   const resize = () => { W = stage.clientWidth; H = stage.clientHeight; dpr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, dprCap, Math.max(1, Math.sqrt(PX_MAX / Math.max(1, W * H)))) * quality); renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
-    blurRT.setSize(Math.max(4, Math.round(W * dpr)), Math.max(4, Math.round(H * dpr))); blurRT2.setSize(Math.max(4, Math.round(W * dpr * 0.5)), Math.max(4, Math.round(H * dpr * 0.5))); blurRT3.setSize(Math.max(4, Math.round(W * dpr * 0.5)), Math.max(4, Math.round(H * dpr * 0.5))); blurU.uPx.value.set(1 / Math.max(1, W), 1 / Math.max(1, H)); measureCopy(); };
+    blurRT.setSize(Math.max(4, Math.round(W * dpr)), Math.max(4, Math.round(H * dpr))); blurRT2.setSize(Math.max(4, Math.round(W * dpr * 0.5)), Math.max(4, Math.round(H * dpr * 0.5))); blurRT3.setSize(Math.max(4, Math.round(W * dpr * 0.5)), Math.max(4, Math.round(H * dpr * 0.5))); blurU.uPx.value.set(1 / Math.max(1, W), 1 / Math.max(1, H)); if ((W / Math.max(1, H) < 0.9) !== wuTall) wuLayout(!wuTall); measureCopy(); };
   new ResizeObserver(resize).observe(stage); resize();
   document.fonts?.ready.then(() => { stop.redraw(); bus.setSign(); measureCopy(); });
   window.addEventListener('journey:layout', () => requestAnimationFrame(measureCopy));
@@ -319,57 +349,73 @@ function start() {
   const remember = () => memory.set('lb:journey-stop', String(stopNow));
   const goStop = (i, instant = false) => {
     i = clamp(Math.round(i), 0, STOPS.length - 1); stopNow = i;
-    if (reduce || instant) { play = null; pTarget = STOPS[i]; if (instant) p = pTarget; return; }             // 동작 줄이기: 이동 없이 짧은 페이드로 바뀐다(frame 의 reduce 처리)
+    if (reduce || instant) { play = null; pTarget = STOPS[i]; if (instant) { p = pTarget; jumpTo = null; fadeTarget = 1; } return; }   // 동작 줄이기: 이동 없이 짧은 페이드로 바뀐다(frame 의 reduce 처리)
     const near = STOPS.reduce((k, v, n) => (Math.abs(v - pTarget) < Math.abs(STOPS[k] - pTarget) ? n : k), 0);
     if (Math.abs(i - near) >= 2) { play = null; jumpTo = STOPS[i]; return; }
-    jumpTo = null;
+    if (jumpTo !== null) { jumpTo = null; fadeTarget = 1; }                               // 건너뛰려고 어두워지던 중에 가까운 곳으로 바뀌었다: 건너뛰기를 거두고 화면을 다시 밝힌다(2026-12-22. 이 줄이 없어서 화면이 꺼진 채 남았다)
     const from = toT(pTarget), to = toT(STOPS[i]), dist = Math.abs(to - from);
     if (dist < 1e-4) { play = null; pTarget = STOPS[i]; return; }
     play = { from, to, dir: to > from ? 1 : -1, dur: Math.max(0.5, dist * (to > from ? 1 : BACK_RATE)), el: 0, rate: 1 };   // 되돌아갈 때는 조금 빠르게
   };
-  /* 입력 한 번(d = 1 다음, -1 이전). 이동 중에 같은 방향으로 또 들어오면 남은 길을 빨리 감고, 이미 빨리 감는 중이면 그 다음 지점까지 간다.
-     반대 방향이면 그 자리에서 되돌아간다 */
+  /* 입력 한 번(d = 1 다음, -1 이전). 이동 중에 같은 방향으로 또 들어오면 남은 길을 빨리 감고(FAST_RATE), 한 번 더 들어오면 가장 빠르게 감는다(FAST_MAX).
+     몇 번이 들어와도 다음 지점에서 선다: 여러 번 굴렸다고 장면을 건너뛰지 않는다(2026-12-22. 이전에는 세 번째부터 다음 지점으로 넘어가며 페이드로 건너뛰었다).
+     반대 방향이면 그 자리에서 되돌아간다. busy: 첫 화면이 그려지기 전(불러오는 동안)과 문의 양식·장비 라인업이 열려 있는 동안에는 입력을 받지 않는다 */
+  const busy = () => frames < 2 || modalOpen();
   const stepBy = (d) => {
-    if (inquiry.open) return;                                                             // 문의 양식이 열려 있는 동안에는 장면을 넘기지 않는다
-    if (play && d === play.dir) { if (play.rate === 1) { play.rate = FAST_RATE; return; } goStop(stopNow + d); if (play) play.rate = FAST_RATE; return; }
+    if (busy() || jumpTo !== null) return;                                                // 내비게이션으로 건너뛰는 짧은 페이드 동안에도 받지 않는다
+    if (play && d === play.dir) { play.rate = play.rate === 1 ? FAST_RATE : Math.max(play.rate, FAST_MAX); return; }
     goStop(stopNow + d);
   };
   {
-    /* 휠: 한 번의 굴림(트랙패드는 한 번의 쓸기)을 하나로 센다. 관성으로 이어지는 신호는 세지 않고, 0.16초 쉬었다가 오거나 줄어들던 세기가 다시 커지면 새 입력으로 본다.
+    /* 휠: 한 번의 굴림(트랙패드는 한 번의 쓸기)을 하나로 센다. 관성으로 이어지는 신호는 세지 않는다.
+       묶음: 신호 사이가 0.16초 넘게 비면 새 묶음이다. 한 묶음 안에서 같은 방향으로 쌓인 양(wSum)이 4px 을 넘는 순간 한 번 넘긴다.
+         첫 신호가 약한 쓸기(1, 2, 4 … 처럼 천천히 커지는 트랙패드)도 쌓여서 넘어간다(2026-12-22. 이전에는 첫 신호가 3 미만이면 그 쓸기 전체를 놓쳤다).
+       방향이 바뀌면 그 방향으로 6px 이 쌓이는 순간 새 입력으로 본다(관성 중에 반대로 쓸거나, 굴리자마자 반대로 굴린 경우).
+         관성 끝의 작은 흔들림(반대 방향 1px 뒤에 다시 원래 방향)으로는 넘어가지 않는다: 이미 넘긴 방향은 아래의 '다음 쓸기' 조건을 채워야 한다.
+       같은 방향의 다음 쓸기(관성이 끝나기 전에 또 쓸었을 때): 넘긴 지 0.32초가 지났고, 세기가 직전의 1.6배 + 6 을 넘거나(갑자기 커짐)
+         넘긴 뒤의 가장 약했던 세기의 2.5배 + 8 을 넘으면(줄어들다가 다시 천천히 커짐) 새 입력으로 본다.
        시각은 신호가 만들어진 때(timeStamp)로 잰다: 화면이 버벅여 신호가 늦게 처리되어도 한 번의 굴림이 여러 번으로 세어지지 않는다 */
-    let wLast = 0, wLock = 0, wAbs = 0;
+    let wLast = 0, wLock = 0, wAbs = 0, wMin = 1e9, wSum = 0, wDir = 0, wFired = 0;      // wFired: 이 묶음에서 마지막으로 넘긴 방향(0 = 아직 없음)
     window.addEventListener('wheel', (e) => {
-      if (e.ctrlKey || inquiry.open) return;                                               // 확대·축소는 브라우저에 맡긴다. 문의 양식 안에서는 양식이 스크롤된다
+      if (e.ctrlKey || modalOpen()) return;                                               // 확대·축소는 브라우저에 맡긴다. 문의 양식·장비 라인업 안에서는 그 화면이 스크롤된다
       e.preventDefault();
       const now = e.timeStamp || performance.now(), dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * window.innerHeight : e.deltaY, a = Math.abs(dy);
-      const fresh = now - wLast > 160 || (now - wLock > 320 && a > wAbs * 1.6 + 6);
+      if (now - wLast > 160) { wSum = 0; wDir = 0; wFired = 0; wAbs = 0; wMin = 1e9; }      // 새 묶음
       wLast = now;
-      if (a >= 3 && Math.abs(dy) >= Math.abs(e.deltaX) && fresh) { wLock = now; stepBy(dy > 0 ? 1 : -1); }
+      if (a < 1 || a < Math.abs(e.deltaX)) return;                                         // 세기가 없는 신호와 가로 쓸기는 세지 않는다(직전 세기도 그대로 둔다)
+      const dir = dy > 0 ? 1 : -1;
+      if (dir !== wDir) { wDir = dir; wSum = 0; }                                          // 방향이 바뀌었다: 그 방향으로 다시 쌓는다
+      wSum += a;
+      const first = wFired !== dir && wSum >= (wFired ? 6 : 4);                            // 이 묶음에서 이 방향으로는 아직 넘기지 않았다(반대로 돌아선 경우는 6px)
+      const again = wFired === dir && now - wLock > 320 && (a > wAbs * 1.6 + 6 || a > wMin * 2.5 + 8);   // 같은 방향의 다음 쓸기
+      if (first || again) { wFired = dir; wLock = now; wMin = a; stepBy(dir); }
+      else if (wFired === dir) wMin = Math.min(wMin, a);
       wAbs = a;
     }, { passive: false });
     /* 키보드: 아래·위 방향키, PageDown·PageUp, 스페이스(버튼 위에서는 버튼의 동작이 먼저다), Home·End */
     window.addEventListener('keydown', (e) => {
-      if (e.altKey || e.ctrlKey || e.metaKey || inquiry.open) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || busy()) return;
       const onCtl = !!e.target?.closest?.('a, button, input, textarea, select'), k = e.key;
-      if (k === 'Home') { e.preventDefault(); goStop(0); return; }
-      if (k === 'End') { e.preventDefault(); goStop(STOPS.length - 1); return; }
+      if (k === 'Home') { e.preventDefault(); if (!e.repeat) goStop(0); return; }
+      if (k === 'End') { e.preventDefault(); if (!e.repeat) goStop(STOPS.length - 1); return; }
       const d = k === 'ArrowDown' || k === 'PageDown' || (k === ' ' && !e.shiftKey && !onCtl) ? 1 : k === 'ArrowUp' || k === 'PageUp' || (k === ' ' && e.shiftKey && !onCtl) ? -1 : 0;
-      if (d) { e.preventDefault(); stepBy(d); }
+      if (d) { e.preventDefault(); if (!e.repeat) stepBy(d); }                              // 키를 누르고 있을 때 오는 반복 신호는 세지 않는다(2026-12-22. 누르고 있으면 끝 장면까지 가 버렸다)
     });
     /* 터치: 위로 쓸면 다음, 아래로 쓸면 이전 */
     let ts = null;
     window.addEventListener('touchstart', (e) => { ts = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
-    window.addEventListener('touchmove', (e) => { if (e.touches.length === 1 && e.cancelable && !inquiry.open) e.preventDefault(); }, { passive: false });   // 한 손가락 쓸기만 가로챈다(두 손가락 확대는 그대로)
-    window.addEventListener('touchend', (e) => { if (!ts || inquiry.open) { ts = null; return; } const c = e.changedTouches[0], dx = c.clientX - ts.x, dy = c.clientY - ts.y; ts = null; if (Math.abs(dy) > 36 && Math.abs(dy) > Math.abs(dx) * 1.2) stepBy(dy < 0 ? 1 : -1); }, { passive: true });
+    window.addEventListener('touchmove', (e) => { if (e.touches.length === 1 && e.cancelable && !modalOpen()) e.preventDefault(); }, { passive: false });   // 한 손가락 쓸기만 가로챈다(두 손가락 확대는 그대로)
+    window.addEventListener('touchend', (e) => { if (!ts || busy()) { ts = null; return; } const c = e.changedTouches[0], dx = c.clientX - ts.x, dy = c.clientY - ts.y; ts = null; if (Math.abs(dy) > 36 && Math.abs(dy) > Math.abs(dx) * 1.2) stepBy(dy < 0 ? 1 : -1); }, { passive: true });
   }
   /* 마지막으로 보던 장면을 기억해 둔다(이 탭 안에서만, 개인정보 없음): 새로고침·뒤로 가기에서 그 장면으로 돌아온다 */
   window.addEventListener('pagehide', remember);
   window.addEventListener('pageshow', (e) => { if (e.persisted) last = performance.now(); });
   /* 아래 진행 내비게이션과 왼쪽 위 로고: 누르면 그 장면으로 간다(data-go = 지점 번호 0~5) */
-  document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); goStop(+b.dataset.go); }));
+  document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); if (frames >= 2) goStop(+b.dataset.go); }));
 
   const ray = new THREE.Raycaster(), hit = new THREE.Vector3(), boxLocal = new THREE.Box3(new THREE.Vector3(-5.6, 0.2, -1.5), new THREE.Vector3(5.7, 3.4, 1.5)), boxW = new THREE.Box3();
   const railMark = $('.rail__mark'), railItems = [...document.querySelectorAll('.rail li')], railCount = $('.rail__count b'); let railNow = -1;
+  let wuLeft = -1, wuBusX = 0, wuMove = 0;
   const look = new THREE.Vector3(), signal = new THREE.Vector3(), nodeAt = new THREE.Vector3(), pr = new THREE.Vector3(), boxHot = new THREE.Box3();
 
   /* 정보 노드의 표지(노선번호·운행 상태)와 선택: 버스나 노드에 올리기·키보드 초점·탭 → 노드·링크 선·노선이 함께 강조되고 짧은 정보가 펼쳐진다 */
@@ -387,7 +433,7 @@ function start() {
     let down = null;
     window.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; }, { passive: true });
     window.addEventListener('pointerup', (e) => {
-      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10 || performance.now() - down.t > 600 || e.target.closest?.('.node-tag, a, button')) return;
+      if (modalOpen() || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10 || performance.now() - down.t > 600 || e.target.closest?.('.node-tag, a, button')) return;
       const r = stage.getBoundingClientRect();
       ray.setFromCamera({ x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -(((e.clientY - r.top) / r.height) * 2 - 1) }, camera);
       const onBus = sel.shown && !!ray.ray.intersectBox(boxHot, hit);
@@ -401,6 +447,7 @@ function start() {
   let railDim = false;
 
   function frame(now) {
+    if (lineup.covering) { last = now; requestAnimationFrame(frame); return; }               // 장비 라인업이 화면을 완전히 덮은 동안에는 그리지 않는다(뒤가 보이지 않는다). 닫으면 멈췄던 자리에서 이어진다
     const rawMs = now - last, dt = Math.min(0.05, rawMs / 1000); last = now;
     if (!born) born = now;                                                                  // 오프닝의 시계는 첫 장면이 그려지는 순간부터 간다
     const sec = playOpening ? (window.__JOURNEY_SEC ?? (now - born) / 1000) : 99;           // __JOURNEY_SEC: 오프닝의 한 순간을 멈춰서 확인할 때
@@ -491,20 +538,34 @@ function start() {
     const hold = stopHold(p);
     const far = Math.max((0.16 + (ign ? 0.45 * oWave : 0.3 * (1 - smooth(1.5, 2.6, sec)) * oJoin)) * (1 - leave), smooth(0.14, 0.36, p)) * (1 - 0.72 * end), net = smooth(0.64, 0.84, p) * (1 - leave), sig = smooth(0.52, 0.74, p) * (1 - leave), high = smooth(0.5, 0.74, p) * (1 - leave);
     const par = reduce ? 0 : (1 - 0.6 * high) * (1 - 0.86 * hold) * (1 - oCam);          // 정류장 구간에서는 전경의 기기가 흔들리지 않게 시선 반응을 줄인다
-    const ax = lerp(busX, STOP.x, hold), az0 = lerp(busZ, STOP.z, hold);
     /* 세로 화면 맞춤(2026-12-18): 세로 구도는 390×800 쯤을 기준으로 잡았다. 카카오톡 같은 앱 안 브라우저나 작은 휴대폰처럼 보이는 높이가 낮으면
        문구와 아래 내비게이션 사이의 빈 자리가 좁아져 장면이 문구·내비게이션과 겹친다. 그래서 장면마다 '꼭 보여야 하는 범위'(FIT_BOX, 기준 화면에서의 세로 위치)가
        지금 화면의 빈 자리 안에 들어오도록, 필요한 만큼만 물러나고(화각) 위아래로 옮긴다(vs). 자리가 넉넉하면 아무것도 바꾸지 않는다 */
     if (narrow > 0.001 && copyBot[0] > 0) {
       const a0 = 0.5 + c.vs, botAll = (Math.min(0.97 * H, copyBox.railTop) - 12) / H; let fz = 0, fd = 0;
-      for (let i = 0; i < 5; i++) {
-        const wt = (i ? smooth(FIT_AT[i - 1][0], FIT_AT[i - 1][1], p) : 1) * (i < 4 ? 1 - smooth(FIT_AT[i][0], FIT_AT[i][1], p) : 1); if (wt <= 0) continue;
+      for (let i = 0; i < FIT_BOX.length; i++) {
+        const wt = (i ? smooth(FIT_AT[i - 1][0], FIT_AT[i - 1][1], p) : 1) * (i < FIT_BOX.length - 1 ? 1 - smooth(FIT_AT[i][0], FIT_AT[i][1], p) : 1); if (wt <= 0) continue;
+        if (!FIT_BOX[i]) { fz += wt; continue; }
         const top = (copyBot[i] + (i === 3 ? 6 : 10)) / H, bot = i === 3 ? (copyBot[i] + 60) / H : botAll, [s0, s1] = FIT_BOX[i];
         const z = clamp((bot - top) / (s1 - s0), 0.6, 1), b0 = a0 + (s0 - a0) * z, b1 = a0 + (s1 - a0) * z, d = b0 < top ? top - b0 : b1 > bot ? bot - b1 : 0;
         fz += wt * z; fd += wt * d; }
       const z = lerp(1, fz, narrow); c.fov = (Math.atan(Math.tan((c.fov * Math.PI) / 360) / z) * 360) / Math.PI; c.vs += fd * narrow;
     }
-    const az = ((c.az - ptr.sx * 2.6 * par) * Math.PI) / 180, h = c.h + ptr.sy * 0.45 * par;
+    /* WITH US: 카메라가 버스를 떠나 유리 배너의 정면에 선다. 배너가 문구 아래부터 내비게이션 위까지의 빈 자리에 꼭 들어오도록 거리와 위아래 자리를 그때그때 계산한다
+       (화면의 비율이나 문구의 줄 수가 달라도 맞는다). 눈높이를 배너의 한가운데에 두어 기울지 않은 정면으로 본다 */
+    const wuK = wuPin(p); let wuPose = null;
+    if (p > 1.95) {                                                                        // 타일이 보일 수 있는 구간: 배너의 정면에 섰을 때의 구도와, 그때 1m 가 몇 px 인지
+      const low = H < 520, top = (copyBot[4] > 0 ? copyBot[4] + (low ? 12 : 22) : 0.2 * H) / H, bot = (Math.min(0.97 * H, copyBox.railTop) - (wuTall || low ? 14 : 46)) / H;   // 가로 화면에서는 내비게이션 위의 '05 / 06' 자리만큼 더 띄운다(높이가 낮은 화면은 자리가 없어 붙인다)
+      wuPose = poseOf(wuTall, aspect, top, Math.max(top + 0.2, bot), H); wuM = H / (wuPose.r * 2 * Math.tan((wuPose.fov * Math.PI) / 360));
+    }
+    if (wuK > 0) {
+      const w = wuPose;
+      c.az = lerp(c.az, 90, wuK); c.r = lerp(c.r, w.r, wuK); c.h = lerp(c.h, w.y, wuK); c.ly = lerp(c.ly, w.y, wuK); c.lx = lerp(c.lx, 0, wuK); c.lz = lerp(c.lz, 0, wuK);
+      c.fov = lerp(c.fov, w.fov, wuK); c.shift = lerp(c.shift, 0, wuK); c.vs = lerp(c.vs, w.vs, wuK);
+      const left = Math.round((W - (withus.layout.BW / (w.r * 2 * Math.tan((w.fov * Math.PI) / 360) * aspect)) * W) / 2); if (left !== wuLeft) { wuLeft = left; root.style.setProperty('--wu-left', `${Math.max(0, left)}px`); }   // 가로 화면에서 이 장면의 문구는 타일의 왼쪽 끝에 맞춘다(journey.css)
+    }
+    const ax = lerp(lerp(busX, STOP.x, hold), WU.x, wuK), az0 = lerp(lerp(busZ, STOP.z, hold), WU.z, wuK), parW = par * (1 - 0.85 * wuK);
+    const az = ((c.az - ptr.sx * 2.6 * parW) * Math.PI) / 180, h = c.h + ptr.sy * 0.45 * parW;
     camera.position.set(ax + Math.cos(az) * c.r, Math.max(0.45, h), az0 + Math.sin(az) * c.r);
     look.set(ax + c.lx, c.ly, az0 + c.lz);
     const camFov = c.fov, shiftX = c.shift * (1 - narrow), shiftY = c.vs;
@@ -521,7 +582,7 @@ function start() {
     const pingB = clamp(pingT / PING_BODY, 0, 1), pingS = clamp(pingT - PING_BODY, 0, PING_ROAD), pingV = (1.5 * 4.45) / PING_BODY, pingA = Math.min(1, pingS / PING_UP);   // pingV: 차체를 다 내려왔을 때의 빠르기(m/s)
     const pingReach = 4.45 * pingB ** 1.5 + pingV * pingS + (PING_FAR - pingV) * (PING_UP * (pingA ** 3 - pingA ** 4 / 2) + Math.max(0, pingS - PING_UP)), pingFade = Math.min(1, pingT / 0.3) * (1 - pingS / PING_ROAD) ** 1.3;
     const wave = [pingReach, pingK * 0.4 * pingFade];
-    { const live2 = sec < 99 ? smooth(1.3 + T, 2.0 + T, sec) : 1;
+    {
       bus.setCity(FX.shine ? lerp(0.3, 1, Math.max(smooth(0.06, 0.2, p), oWave * (1 - oSleep))) : 0); bus.setPing(pingReach, pingK * 0.26 * pingFade, pingK * (0.25 + 0.75 * Math.exp(-pingT / 0.5))); }
     if (FX.flow) { const lit = sec < 99 ? smooth(1.3 + T, 2.0 + T, sec) : 1, strong = Math.max(net, smooth(TL.bit[0] - 0.01, TL.bit[0] + 0.01, p) * (1 - smooth(TL.bis[1], TL.bis[1] + 0.02, p)));
       bus.setFlow(lerp(-7, 7, (time / 2.4) % 1), reduce ? 0 : lit * (0.5 + 0.5 * strong)); }
@@ -575,6 +636,13 @@ function start() {
       pulseX: busX + 8 + 95 * easeIO(oPulse), pulse: sec < 99 ? Math.sin(Math.PI * oPulse) ** 0.8 * 0.55 * oJoin : 0 });
     /* 정류장 구간: 기기 화면과 정보의 빛. 상태는 모두 진행률로 정해진다 */
     stop.update({ g: p, time, dist, node: nodeAt, nodeR, camera, slot, reduce });
+    /* WITH US: 타일은 버스가 다가오는 만큼 버스가 온 쪽에서 날아와 앉는다(withus.js 의 FLY. 버스의 자리로 정해진다). 누르는 영역은 지점에 섰을 때만 타일 위에 맞춰 둔다.
+       wuMove: 버스가 움직이고 있는 정도. 버스가 타일 뒤를 '지나가는 동안'에만 타일이 빛을 받는다(지점에 서 있을 때는 모든 타일이 같게 보인다) */
+    { const v = Math.abs(busX - wuBusX) / Math.max(0.001, dt); wuBusX = busX; wuMove += (clamp(v / 2.5, 0, 1) - wuMove) * (1 - Math.exp(-dt * 3.5)); }
+    withus.update(reduce ? (p > 2 ? 1 : 0) : smooth(P_WU + 0.01, P_WU + 0.03, p), time, { bus: busX + 5.4, busK: smooth(1.96, 2.02, p) * wuMove, ptr: reduce ? [0, 0] : [ptr.sx, ptr.sy], frost: blurRT3.texture, frostK: smooth(0.02, 0.2, wuK), res: [canvas.width, canvas.height] }); withus.setSharp(p > TL.phoneOut[1] + 0.005);   // 스마트폰 장면이 끝난 뒤부터는 배너를 빛 번짐·배경 흐림 뒤에 그린다
+    { const on = wuK > 0.985 && Math.abs(p - P_WU) < 0.02 && fade > 0.9;
+      if (on !== wuHotOn) { wuHotOn = on; wuHot.classList.toggle('is-on', on); for (const { el } of wuCells) if (el.tagName !== 'DIV') el.tabIndex = on ? 0 : -1; }   // 누르는 것은 지점에 섰을 때만
+      withus.place(wuCells, camera, W, H, { m: wuM, fade, dpr: window.devicePixelRatio || 1 }); }                        // 내용은 타일이 보이는 동안 늘 타일을 따라간다
     const status = busStatus(p);                                                           // 노드의 표지에 적는 운행 상태
 
     /* 젖은 노면(FX.wet): 땅을 거울로 삼아 뒤집은 자리에서 장면을 작게 한 번 그려 두고, 도로가 그것을 비춘다(world.js 의 uRefl).
@@ -588,13 +656,21 @@ function start() {
     /* 그리기: 스마트폰이 올라와 있으면 배경을 흐리게 깔고 그 위에 또렷한 것만 다시 그린다 */
     const blurK = reduce ? (stop.phone.visible ? 1 : 0) : smooth(TL.phoneIn[0], TL.phoneIn[1], p) * (1 - smooth(TL.phoneOut[0], TL.phoneOut[1], p));
     dbg.blurK = blurK; dbg.dpr = dpr; dbg.quality = quality; dbg.scene = railNow; dbg.stage = stg; dbg.slot = slot;
-    if (blurK > 0.004 && stop.phone.visible) {
+    /* 배경 흐림: 스마트폰 장면(blurK)과, WITH US 에서 배너의 정면에 섰을 때(wuK). 배너만 또렷하고 뒤의 도시와 지나가는 버스는 흐리고 어두워진다 */
+    const phoneB = blurK > 0.004 && stop.phone.visible ? blurK : 0, bgB = Math.max(phoneB, wuK);
+    if (bgB > 0.004) {
       camera.layers.set(0); renderer.setRenderTarget(blurRT); renderer.render(scene, camera);
-      const blurPx = blurK * lerp(15, 10, narrow) * clamp(H / 900, 0.8, 1.6);
-      pr.copy(stop.phone.position).project(camera); outU.uCen.value.set(pr.x * 0.5 + 0.5, pr.y * 0.5 + 0.5); outU.uAsp.value = aspect;
+      const blurPx = (phoneB > 0 ? blurK : wuK * WU_BLUR) * lerp(15, 10, narrow) * clamp(H / 900, 0.8, 1.6);
+      if (phoneB > 0) pr.copy(stop.phone.position); else pr.set(WU.x, withus.layout.y0 + withus.layout.BH / 2, WU.z);
+      pr.project(camera); outU.uCen.value.set(pr.x * 0.5 + 0.5, pr.y * 0.5 + 0.5); outU.uAsp.value = aspect;
       blurU.tMap.value = blurRT.texture; blurU.uK.value = blurPx; blurU.uRot.value = 0; blurU.uBoost.value = 5; renderer.setRenderTarget(blurRT2); renderer.render(blurScene, blurCam);
       blurU.tMap.value = blurRT2.texture; blurU.uK.value = blurPx * 0.55; blurU.uRot.value = 1.1; blurU.uBoost.value = 0; renderer.setRenderTarget(blurRT3); renderer.render(blurScene, blurCam);
-      outU.uMix.value = smooth(0, 0.3, blurK); outU.uDim.value = 0.42 * blurK; renderer.setRenderTarget(null); renderer.render(outScene, blurCam);
+      outU.uMix.value = smooth(0, 0.3, bgB); outU.uDim.value = phoneB > 0 ? 0.42 * blurK : WU_DIM * wuK; renderer.setRenderTarget(null); renderer.render(outScene, blurCam);
+      if (phoneB === 0) {                                                                    // WITH US: 유리 타일이 덮은 자리에 쓸 '더 뿌연 그림'을 한 번 더 만든다(화면에 그린 뒤라 blurRT3 을 다시 써도 된다)
+        const fp = WU_FROST * clamp(H / 900, 0.8, 1.6);
+        blurU.tMap.value = blurRT3.texture; blurU.uK.value = fp; blurU.uRot.value = 2.0; blurU.uBoost.value = 0; renderer.setRenderTarget(blurRT2); renderer.render(blurScene, blurCam);
+        blurU.tMap.value = blurRT2.texture; blurU.uK.value = fp * 0.6; blurU.uRot.value = 0.6; renderer.setRenderTarget(blurRT3); renderer.render(blurScene, blurCam); renderer.setRenderTarget(null);
+      }
       if (post) bloom();
       renderer.autoClear = false; renderer.clearDepth(); camera.layers.set(SHARP); renderer.render(scene, camera); renderer.autoClear = true;
     } else if (post) {
@@ -637,8 +713,8 @@ function start() {
 
     updateCopy(sec < 1.75 + T && p < 0.02 ? -9 : p);
     root.classList.toggle('is-intro', sec < 1.45 + T && p < 0.02);                             // 헤더 로고는 차체가 드러난 뒤에 들어온다
-    let sceneNow = 0; while (sceneNow < SCENE_AT.length - 2 && p >= SCENE_AT[sceneNow + 1]) sceneNow++;
-    railMark.style.transform = `scaleX(${((sceneNow + clamp((p - SCENE_AT[sceneNow]) / (SCENE_AT[sceneNow + 1] - SCENE_AT[sceneNow]), 0, 1)) / (SCENE_AT.length - 1)).toFixed(4)})`;
+    const { now: sceneNow, bar: railBar } = railAt(p);
+    railMark.style.transform = `scaleX(${railBar.toFixed(4)})`;
     if (sceneNow !== railNow) { railNow = sceneNow; railItems.forEach((li, i) => { li.classList.toggle('is-now', i === sceneNow); li.classList.toggle('is-done', i < sceneNow); li.querySelector('button').setAttribute('aria-current', i === sceneNow ? 'step' : 'false'); }); if (railCount) railCount.textContent = `0${sceneNow + 1}`; }
     root.classList.toggle('at-start', p < 0.03 && sec > 2.4 + T);
 
@@ -697,7 +773,7 @@ function start() {
   };
   requestAnimationFrame(tickLoad);
   const dbg = { blurK: 0, scene: 0, stage: null };
-  window.__journey = { dbg, FX, get reflOn() { return reflOn; }, cabinModel, stop, inquiry, G, TL, STOPS, goStop, stepBy, seek(v) { play = null; jumpTo = null; fadeTarget = 1; pTarget = clamp(v, 0, G); p = reduce ? nearest(pTarget) : pTarget; }, get stopNow() { return stopNow; }, get playing() { return !!play || jumpTo !== null || fade < 0.999; }, get rate() { return play ? play.rate : 0; }, transferU, busStatus, sel, nodeAt, playOpening, minGap: world.minGap, get p() { return p; }, get frames() { return frames; }, get dist() { return distanceAt(p); }, set born(v) { born = v; }, bus, camera, renderer, signal };
+  window.__journey = { dbg, FX, get reflOn() { return reflOn; }, cabinModel, stop, inquiry, lineup, G, TL, STOPS, goStop, stepBy, seek(v) { play = null; jumpTo = null; fadeTarget = 1; pTarget = clamp(v, 0, G); p = reduce ? nearest(pTarget) : pTarget; }, get t() { return toT(pTarget); }, get stopNow() { return stopNow; }, get playing() { return !!play || jumpTo !== null || fade < 0.999; }, get rate() { return play ? play.rate : 0; }, transferU, busStatus, sel, nodeAt, playOpening, withus, P_WU, minGap: world.minGap, get p() { return p; }, get frames() { return frames; }, get dist() { return distanceAt(p); }, set born(v) { born = v; }, bus, camera, renderer, signal };
 }
 
 /* 글꼴이 실제로 불러와졌는지 확인해 화면에 알린다 */
@@ -714,5 +790,8 @@ function reportFonts() {
 
 /* 도입 문의 양식: 위쪽의 '도입 문의'와 마지막 장면의 '도입 문의하기'로 연다. 3D 를 쓸 수 없는 환경에서도 열린다. 열려 있는 동안에는 장면이 넘어가지 않는다 */
 const inquiry = setupInquiry();
+/* BIT 장비 라인업: BIT 장면의 '장비 라인업 보기'로 여는 전체 화면(lineup.js). 문의 양식과 마찬가지로 열려 있는 동안에는 장면이 넘어가지 않는다 */
+const lineup = setupLineup({ inquiry });
+const modalOpen = () => inquiry.open || lineup.open;
 try { start(); } catch (err) { console.error(err); root.classList.add('no-gl', 'is-ready'); }
 reportFonts();

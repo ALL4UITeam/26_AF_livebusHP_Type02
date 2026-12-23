@@ -62,6 +62,8 @@ html.is-step .stage { touch-action: pinch-zoom; }
 @media (hover: hover) { .cta:hover { background: var(--cyan); color: #00121f; } .cta:hover svg { transform: translateX(3px); } }
 .cta:active { background: var(--cyan); color: #00121f; }
 .cta svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* 장면 안의 보조 버튼(BIT 장면의 '장비 라인업 보기'): 문의 버튼보다 낮고 조용하게 */
+.cta--line { min-height: 46px; padding: 0 20px; border-color: rgba(150, 195, 255, 0.5); background: rgba(6, 13, 26, 0.6); font-size: 15.5px; }
 .copy .w { display: inline-block; white-space: nowrap; }
 .copy .ch { display: inline-block; opacity: 0; transform: translateY(0.18em); }
 .copy.is-on .ch, .copy.is-out .ch { opacity: 1; transform: none; }
@@ -77,11 +79,11 @@ html.is-step .stage { touch-action: pinch-zoom; }
 @keyframes hint { 0%, 100% { transform: scaleY(0.35); opacity: 0.5; } 50% { transform: scaleY(1); opacity: 1; } }
 
 /* 여정의 여섯 구간. 번호 · 서비스명 · 설명. 누르면 그 구간으로 간다 */
-.rail { position: absolute; left: var(--pad); bottom: var(--pad); z-index: 2; width: min(760px, calc(100% - 2 * var(--pad))); transition: opacity 0.7s; }
+.rail { position: absolute; left: var(--pad); bottom: var(--pad); z-index: 2; width: min(880px, calc(100% - 2 * var(--pad))); transition: opacity 0.7s; }
 .rail.is-dim { opacity: 0.16; transition: opacity 0.25s; }   /* 스마트폰이 올라오고 내려가는 동안 */
 .rail__track { position: relative; display: block; height: 2px; background: var(--line); }
 .rail__mark { position: absolute; inset: 0; background: var(--cyan); transform-origin: left; transform: scaleX(0); }
-.rail ol { display: grid; grid-template-columns: repeat(5, 1fr); color: var(--dim); }
+.rail ol { display: grid; grid-template-columns: repeat(6, 1fr); color: var(--dim); }
 .rail button { display: grid; gap: 6px; width: 100%; padding: 14px 8px 4px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; transition: color 0.3s; }
 .has-cursor .rail button { cursor: pointer; }
 .rail__no { font: 700 12px/1 var(--font-en); letter-spacing: 0.06em; color: #5f7396; transition: color 0.3s; }
@@ -134,9 +136,9 @@ html.is-step .stage { touch-action: pinch-zoom; }
    다 받으면 선이 화면 밖까지 길게 뻗으며 사라지고, 그 뒤에서 오프닝이 시작된다 */
 .loader__logo { display: block; position: relative; width: 100%; height: auto; transition: opacity 0.35s;
   -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--k, 0%) * 1.12 - 10%), rgba(0, 0, 0, 0.14) calc(var(--k, 0%) * 1.12)); mask-image: linear-gradient(90deg, #000 calc(var(--k, 0%) * 1.12 - 10%), rgba(0, 0, 0, 0.14) calc(var(--k, 0%) * 1.12)); }
-.loader__bar { --tick: radial-gradient(circle 2px at 2px 50%, var(--tc) 0 1.4px, transparent 2px), radial-gradient(circle 2px at 25% 50%, var(--tc) 0 1.4px, transparent 2px), radial-gradient(circle 2px at 50% 50%, var(--tc) 0 1.4px, transparent 2px), radial-gradient(circle 2px at 75% 50%, var(--tc) 0 1.4px, transparent 2px), radial-gradient(circle 2px at calc(100% - 2px) 50%, var(--tc) 0 1.4px, transparent 2px);
+.loader__bar { --tick: radial-gradient(circle 2px at 2px 50%, var(--tc) 0 1.4px, transparent 2px), radial-gradient(circle 2px at 20% 50%, var(--tc) 0 1.4px, transparent 2px), radial-gradient(circle 2px at 40% 50%, var(--tc) 0 1.4px, transparent 2px), radial-gradient(circle 2px at 60% 50%, var(--tc) 0 1.4px, transparent 2px), radial-gradient(circle 2px at 80% 50%, var(--tc) 0 1.4px, transparent 2px), radial-gradient(circle 2px at calc(100% - 2px) 50%, var(--tc) 0 1.4px, transparent 2px);
   --tc: rgba(150, 195, 255, 0.3); position: absolute; left: 0; right: 0; top: calc(100% + 26px); height: 9px; background: var(--tick), linear-gradient(rgba(150, 195, 255, 0.16), rgba(150, 195, 255, 0.16)) 0 50% / 100% 1px no-repeat; }
-/* 찬 만큼만 보이는 밝은 선(다섯 점 = 다섯 장면의 노선). 맨 앞의 빛점은 ::after */
+/* 찬 만큼만 보이는 밝은 선(여섯 점 = 여섯 장면의 노선). 맨 앞의 빛점은 ::after */
 .loader__bar i { --tc: #c9f1ff; position: absolute; inset: 0; background: var(--tick), linear-gradient(var(--cyan), var(--cyan)) 0 50% / 100% 1px no-repeat; filter: drop-shadow(0 0 5px rgba(70, 207, 255, 0.75)); -webkit-clip-path: inset(-12px calc(100% - var(--k, 0%)) -12px -12px); clip-path: inset(-12px calc(100% - var(--k, 0%)) -12px -12px); }
 .loader__bar::after { content: ""; position: absolute; top: 50%; left: var(--k, 0%); width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #eafaff; box-shadow: 0 0 10px 2px rgba(70, 207, 255, 0.85), 0 0 26px 7px rgba(40, 110, 255, 0.45); }
 .is-ready .loader__bar, .is-ready .loader__bar i { --tick: none; }
@@ -203,11 +205,49 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
   .node-tag__no { width: 38px; height: 38px; font-size: 18px; }
   .node-tag__st { font-size: 18px; }
   .cta { min-height: 52px; }
+  .cta--line { min-height: 44px; padding: 0 16px; font-size: 15px; }
   .to-contact { font-size: 14.5px; }
   .fontnote { left: var(--pad); text-align: left; font-size: 12px; }
   .scroll-hint { bottom: calc(var(--pad) + 70px); }
   .has-fontnote .scroll-hint { bottom: calc(var(--pad) + 112px); }
 }
+/* WITH US(2026-12-21): 유리 배너가 화면 가운데를 넓게 쓰므로, 가로 화면에서는 이 장면의 문구만 왼쪽 위에 낮게 둔다(세로 화면은 다른 장면과 같다).
+   .wu-hot 는 유리 타일 위에 얹는 층이다: 타일마다 요소 하나가 타일의 내용(심벌·이름)을 그리고 포인터를 받는다. 주소가 있는 기관은 링크다 */
+@media (min-width: 761px) and (min-aspect-ratio: 1001/1000) {
+  .copy[data-scene="5"] { left: max(var(--pad), var(--wu-left, 0px)); top: calc(var(--pad) + 58px); width: min(72%, 980px); transform: none; }
+  .copy[data-scene="5"] .copy__head { margin-top: 10px; font-size: clamp(24px, 2.5vw, 40px); }
+  .copy[data-scene="5"] .copy__desc { margin-top: 8px; max-width: none; font-size: clamp(14px, 1.1vw, 17px); }
+}
+.wu-hot { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+/* 타일마다의 요소: 자리·크기·투명도는 withus.js 의 place() 가 매 프레임 맞춘다. 누르는 것은 지점에 섰을 때만(.is-on) */
+.wu-hot__a { position: absolute; left: 0; top: 0; display: block; visibility: hidden; transform-origin: 0 0; padding: 0; border: 0; border-radius: calc(var(--m, 80px) * 0.17); background: none; outline: none; pointer-events: none;
+  font-family: var(--font-kr); color: #f3f7ff; text-decoration: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+a.wu-hot__a, button.wu-hot__a { cursor: pointer; }
+.wu-hot.is-on .wu-hot__a { pointer-events: auto; }
+/* 포인터를 올렸을 때의 반응(불이 켜지고 앞으로 나온다)은 3D 쪽 타일이 한다(withus.js). 여기서는 키보드로 옮겨 갔을 때의 테두리만 그린다 */
+.wu-hot__a:focus-visible { box-shadow: 0 0 0 2px rgba(70, 207, 255, 0.9); }
+/* 타일의 내용(2026-12-22): 3D 그림이 아니라 HTML 이라서 3D 의 해상도와 상관없이 또렷하다. 길이는 m × --m(1m 의 px). 값은 예전에 타일 그림에 그리던 것과 같다
+   --fsm: 글자 크기(m), --fit: 이름이 길 때 줄이는 비율, --h: 포인터를 올린 정도(0~1). 모두 withus.js 가 넣는다 */
+.wu-t { --fs: calc(var(--m, 80px) * var(--fsm, 0.2324) * var(--fit, 1)); }
+.wu-t__row { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: calc(var(--fs) * 0.42); white-space: nowrap; }
+.wu-t__pic { flex: none; display: block; height: calc(var(--fs) * 1.72); aspect-ratio: var(--ar, 1); }
+.wu-t__pic[hidden], .wu-t__name[hidden] { display: none; }
+.wu-t__pic img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.wu-t__pic.is-chip { display: grid; place-items: center; width: calc(var(--fs) * 1.95); height: calc(var(--fs) * 1.95); aspect-ratio: auto; border-radius: 26%; background: rgba(255, 255, 255, 0.97); isolation: isolate; }   /* 흰 칩 위에 원래 색의 심벌 */
+.wu-t__pic.is-chip img { width: 76%; height: 76%; mix-blend-mode: multiply; }
+.wu-t__name { position: relative; top: 0.05em; font-size: var(--fs); font-weight: 600; line-height: 1; }
+.wu-t__go { position: absolute; left: calc(100% + var(--m, 80px) * 0.14); top: calc(50% - var(--fs) * 0.62 - var(--m, 80px) * 0.04); width: calc(var(--m, 80px) * 0.12); height: calc(var(--m, 80px) * 0.12); overflow: visible; fill: none; stroke: #46cfff; stroke-width: max(1px, calc(var(--m, 80px) * 0.0104)); stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.2s; }
+.wu-t.is-hot .wu-t__go { stroke: #c9f1ff; }
+.wu-t__label { position: absolute; left: 0; right: 0; top: 83%; transform: translateY(-50%); text-align: center; font-size: calc(var(--m, 80px) * 0.1494); font-weight: 600; line-height: 1; color: #9fe2ff; opacity: var(--h, 0); white-space: nowrap; }
+.wu-t__next { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--m, 80px) * 0.166); font-weight: 400; color: rgba(206, 226, 255, 0.85); white-space: nowrap; }
+/* 로고 그림을 그대로 넣는 방식(withus.config.js 의 logo: 'logo'): 그림의 크기는 --lw·--lh(m) */
+.wu-t.is-logo .wu-t__pic { width: calc(var(--m, 80px) * var(--lw, 1)); height: calc(var(--m, 80px) * var(--lh, 0.4)); aspect-ratio: auto; opacity: 0.96; }
+.wu-t.is-logo .wu-t__go { top: calc(var(--m, 80px) * -0.04); }
+/* 흰 타일(style: 'white'): 어두운 글자, 주소가 있으면 아래에 '서비스 화면 보기'가 늘 보인다 */
+.wu-t--white { color: #0b1b3a; }
+.wu-t--white.has-label .wu-t__row { top: 43%; }
+.wu-t--white .wu-t__label { top: 80%; font-size: calc(var(--m, 80px) * 0.1245); color: #1d6bff; opacity: 1; }
+.wu-t--white .wu-t__next { color: #1d4fb8; }
 @media (min-width: 761px) and (max-width: 1100px) and (min-aspect-ratio: 1/1) {
   .fontnote { bottom: auto; top: calc(var(--pad) + 40px); }   /* 이 폭에서는 아래쪽 내비게이션과 겹쳐서 위로 올린다(서체를 못 불러왔을 때만 보이는 안내) */
 }
@@ -229,4 +269,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--cyan); outline-
   .copy__head { margin-top: 8px; font-size: clamp(20px, 6.4vh, 28px); }
   .copy__desc { margin-top: 8px; font-size: 13px; line-height: 1.5; }
   .scroll-hint, .rail__kr { display: none; }
+  .copy[data-scene="5"] { top: calc(var(--pad) + 40px); width: 90%; transform: none; }
+  .copy[data-scene="5"] .copy__desc { display: none; }   /* WITH US: 배너가 설 자리를 남기려고 설명 줄을 뺀다 */
 }

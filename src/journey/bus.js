@@ -38,7 +38,6 @@ const edge = (xi, r) => r * (1 - (1 - xi ** KE) ** (1 / KE));
 const noseRing = (rho) => { const xi = (1 - rho ** MF) ** (1 / MF); return { x0: XF0 + AF * xi, hw: W2 * rho, yb: YB + edge(xi, RBF), yt: YT - edge(xi, RTF), u: XF0 + W2 * (1 - rho) }; };
 const tailRing = (rho) => { const xi = (1 - rho ** MR) ** (1 / MR); return { x0: XR0 - AR * xi, hw: W2 * rho, yb: YB + edge(xi, RBR), yt: YT - edge(xi, RTR), u: XR0 - W2 * (1 - rho) }; };
 const sideZ = (y) => { const a = Math.abs((y - YC) / HH), n = y >= YC ? NT : NB; return W2 * tumble(y) * (1 - Math.min(1, a) ** n) ** (1 / n); };
-const roofY = (z) => YC + HH * (1 - Math.abs(z / W2) ** NT) ** (1 / NT);
 /** 앞(뒤)면 위의 점: 높이 y, 좌우 z 에서 곡면의 x 를 찾는다 */
 const endX = (ring, y, z) => {
   const out = (rho) => { const r = ring(rho), yc = (r.yt + r.yb) / 2, hh = (r.yt - r.yb) / 2, a = Math.abs(y - yc) / hh, n = y >= yc ? NT : NB; return a >= 1 ? 1 : Math.abs(z) - r.hw * tumble(y) * (1 - a ** n) ** (1 / n); };
@@ -236,9 +235,12 @@ export function buildBus(THREE, shared) {
             vec2 bq = abs(vec2(vLp.x + 0.1, vLp.z)) - vec2(4.5, 0.55); float inset = clamp(-(length(max(bq, 0.0)) + min(max(bq.x, bq.y), 0.0) - 0.75), 0.0, 1.25);
             float pD = (1.25 - inset) + (3.2 - vLp.y) - uPing.x, pw = pD > 0.0 ? 0.32 : 0.7;
             totalEmissiveRadiance += vec3(0.16, 0.62, 0.95) * exp(-pow(pD / pw, 2.0)) * uPing.y * (0.5 + 0.6 * fr); }`;
-  const inject = (mat, livery = false) => {
+  /* cur = false: 포인터 가까이에서 밝아지는 빛을 받지 않는다(바퀴). 검은 타이어와 은색 휠에서는 그 옅은 파란빛이 유독 도드라져,
+     버스가 포인터 아래를 지나갈 때 바퀴가 파랗게 깜빡이는 것처럼 보였다. shader 는 같고 세기 값만 0 으로 준다 */
+  const noCur = { value: 0 };
+  const inject = (mat, livery = false, cur = true) => {
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uSweep: shared.sweep, uCur: shared.cur, uCurAmt: shared.curAmt, uLamp: shared.lamp, uCity: shared.city }, livery ? uni : {});
+      Object.assign(sh.uniforms, { uSweep: shared.sweep, uCur: shared.cur, uCurAmt: cur ? shared.curAmt : noCur, uLamp: shared.lamp, uCity: shared.city }, livery ? uni : {});
       sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;${livery ? '\nattribute float aU; varying vec3 vLp; varying vec3 vLn; varying float vU;' : ''}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;${livery ? '\nvLp = transformed; vLn = normal; vU = aU;' : ''}`);
       let fs = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\nuniform vec4 uSweep;\nuniform vec3 uCur;\nuniform float uCurAmt;\nuniform vec3 uLamp;\nuniform float uCity;${livery ? LIVERY_HEAD : ''}`)
@@ -262,12 +264,14 @@ export function buildBus(THREE, shared) {
     paint: inject(new THREE.MeshPhysicalMaterial({ color: 0x08329c, metalness: 0.5, roughness: 0.36, clearcoat: 0.6, clearcoatRoughness: 0.2, envMapIntensity: 1.1 })),
     trim: inject(new THREE.MeshStandardMaterial({ color: 0x04060a, metalness: 0.3, roughness: 0.62, envMapIntensity: 0.6 })),
     glass: inject(new THREE.MeshPhysicalMaterial({ color: 0x010204, metalness: 0.0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 0.9, reflectivity: 0.7 })),
-    rubber: inject(new THREE.MeshStandardMaterial({ color: 0x060607, metalness: 0.0, roughness: 0.9, envMapIntensity: 0.28, side: THREE.DoubleSide })),
-    rim: inject(new THREE.MeshStandardMaterial({ color: 0x6f7988, metalness: 0.95, roughness: 0.3, envMapIntensity: 1.25, side: THREE.DoubleSide })),
-    hub: inject(new THREE.MeshStandardMaterial({ color: 0x2a2f38, metalness: 0.9, roughness: 0.45, envMapIntensity: 0.9 })),
+    rubber: inject(new THREE.MeshStandardMaterial({ color: 0x060607, metalness: 0.0, roughness: 0.9, envMapIntensity: 0.28, side: THREE.DoubleSide }), false, false),
+    rim: inject(new THREE.MeshStandardMaterial({ color: 0x6f7988, metalness: 0.95, roughness: 0.3, envMapIntensity: 1.25, side: THREE.DoubleSide }), false, false),
+    hub: inject(new THREE.MeshStandardMaterial({ color: 0x2a2f38, metalness: 0.9, roughness: 0.45, envMapIntensity: 0.9 }), false, false),
     dark: inject(new THREE.MeshStandardMaterial({ color: 0x010102, metalness: 0.0, roughness: 0.95, envMapIntensity: 0.05 })),
+    wDark: inject(new THREE.MeshStandardMaterial({ color: 0x010102, metalness: 0.0, roughness: 0.95, envMapIntensity: 0.05 }), false, false),   // 바퀴의 트레드 홈과 통풍구
     well: inject(new THREE.MeshStandardMaterial({ color: 0x010102, metalness: 0.0, roughness: 0.95, envMapIntensity: 0.04, side: THREE.DoubleSide })),
     chrome: inject(new THREE.MeshStandardMaterial({ color: 0x8a94a6, metalness: 1, roughness: 0.16, envMapIntensity: 1.5 })),
+    wChrome: inject(new THREE.MeshStandardMaterial({ color: 0x8a94a6, metalness: 1, roughness: 0.16, envMapIntensity: 1.5 }), false, false),   // 바퀴의 너트(포인터 빛을 받지 않는다)
     cyan: new THREE.MeshBasicMaterial({ color: 0x1f9bd8 }),
     lamp: new THREE.MeshBasicMaterial({ color: 0x000000 }),
     drl: new THREE.MeshBasicMaterial({ color: 0x000000 }),
@@ -404,7 +408,7 @@ export function buildBus(THREE, shared) {
   for (const ax of BUS.axles) for (const s of [1, -1]) {
     const zOut = sideZ(R + 0.3), len = zOut - 0.5;
     const liner = add(new THREE.CylinderGeometry(ARCH + 0.012, ARCH + 0.012, len, 36, 1, true, 1.36, 3.563), M.well, ax, R, s * (0.5 + len / 2)); liner.rotation.x = Math.PI / 2;
-    const cap = add(new THREE.CircleGeometry(ARCH + 0.012, 36, -0.21, Math.PI + 0.42), M.well, ax, R, s * 0.53);   // 실내 모델의 바퀴집 덮개(z = 0.5)와 같은 면에 놓이지 않게 조금 안쪽에 둔다 if (s < 0) cap.rotation.y = Math.PI;
+    add(new THREE.CircleGeometry(ARCH + 0.012, 36, -0.21, Math.PI + 0.42), M.well, ax, R, s * 0.53);   // 실내 모델의 바퀴집 덮개(z = 0.5)와 같은 면에 놓이지 않게 조금 안쪽에 둔다(양면 재질이고 좌우가 같은 모양이라 반대쪽도 돌리지 않는다)
     const lip = []; for (let k = 0; k <= 28; k++) { const a = -0.2 + ((Math.PI + 0.4) * k) / 28, y = R + (ARCH + 0.004) * Math.sin(a); lip.push(V(ax + (ARCH + 0.004) * Math.cos(a), y, s * (sideZ(y) + 0.003))); }
     tube(lip, 0.02, M.trim, 56);
     const axle = add(new THREE.CylinderGeometry(0.075, 0.075, 0.5, 12), M.hub, ax, R, s * 0.68); axle.rotation.x = Math.PI / 2;
@@ -424,14 +428,14 @@ export function buildBus(THREE, shared) {
       const rear = ai === 1, zDisc = rear ? -0.033 : 0.066;
       for (const zo of rear ? [0, -0.33] : [0]) {
         const t = new THREE.Mesh(tireGeo, M.rubber); t.position.z = s * zo; wgrp.add(t);
-        for (const zz of [-0.078, -0.027, 0.027, 0.078]) add(new THREE.TorusGeometry(0.4806, 0.0065, 6, 56), M.dark, 0, 0, s * zo + zz, wgrp);   // 트레드 홈
+        for (const zz of [-0.078, -0.027, 0.027, 0.078]) add(new THREE.TorusGeometry(0.4806, 0.0065, 6, 56), M.wDark, 0, 0, s * zo + zz, wgrp);   // 트레드 홈
       }
       add(new THREE.TorusGeometry(0.405, 0.004, 6, 56), M.rubber, 0, 0, s * 0.1515, wgrp);                                                     // 옆면의 돋은 띠
       const rimGeo = new THREE.LatheGeometry(rimProfile[rear ? 'rear' : 'front'].map(([r, z]) => new THREE.Vector2(r, z)), 48); rimGeo.rotateX((s * Math.PI) / 2);
       wgrp.add(new THREE.Mesh(rimGeo, M.rim));
       const drum = add(new THREE.CylinderGeometry(0.245, 0.245, 0.16, 28), M.hub, 0, 0, s * (zDisc - 0.1), wgrp); drum.rotation.x = Math.PI / 2;  // 휠 안쪽의 드럼
-      for (let k = 0; k < 10; k++) { const an = (k / 10) * Math.PI * 2; const b = add(new THREE.CylinderGeometry(0.012, 0.014, 0.03, 6), M.chrome, Math.cos(an) * 0.168, Math.sin(an) * 0.168, s * (zDisc + 0.018), wgrp); b.rotation.x = Math.PI / 2; }
-      for (let k = 0; k < 8; k++) { const an = (k / 8) * Math.PI * 2 + 0.2; const h = add(new THREE.CircleGeometry(0.027, 14), M.dark, Math.cos(an) * 0.218, Math.sin(an) * 0.218, s * (zDisc + 0.004), wgrp); h.rotation.y = s === 1 ? 0 : Math.PI; }
+      for (let k = 0; k < 10; k++) { const an = (k / 10) * Math.PI * 2; const b = add(new THREE.CylinderGeometry(0.012, 0.014, 0.03, 6), M.wChrome, Math.cos(an) * 0.168, Math.sin(an) * 0.168, s * (zDisc + 0.018), wgrp); b.rotation.x = Math.PI / 2; }
+      for (let k = 0; k < 8; k++) { const an = (k / 8) * Math.PI * 2 + 0.2; const h = add(new THREE.CircleGeometry(0.027, 14), M.wDark, Math.cos(an) * 0.218, Math.sin(an) * 0.218, s * (zDisc + 0.004), wgrp); h.rotation.y = s === 1 ? 0 : Math.PI; }
       wheels.push(wgrp);
     }
   });

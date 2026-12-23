@@ -2,6 +2,7 @@
  * LIVEBUS 도입 문의 양식 — 서비스 화면 위에 열리는 패널(index.html 의 #inquiry-panel).
  *
  * - 열기: [data-inquiry-open] 버튼(위쪽의 '도입 문의', 마지막 장면의 '도입 문의하기'). 닫기: 닫기 버튼, 바깥 영역, Esc.
+ *   장비 라인업의 '이 장비로 문의'는 show(버튼, { service, line }) 으로 연다: 관심 서비스와 문의 내용의 첫 줄(장비 이름)이 채워진 채로 열린다.
  *   열려 있는 동안 뒤의 화면은 조작되지 않고(inert) 장면도 넘어가지 않는다(main.js 가 open 을 본다). 닫으면 열었던 버튼으로 초점이 돌아간다.
  * - 입력 확인: 보내기를 누를 때 전체를, 칸을 떠날 때 그 칸을 확인한다. 오류는 해당 칸 바로 아래에 적는다.
  * - 전송: inquiry.config.js 에 수신 주소와 동의 문구가 모두 있을 때만 POST(JSON)로 보낸다. 입력값을 주소(URL)에 싣지 않는다.
@@ -25,7 +26,8 @@ export function setupInquiry() {
 
   /* ── 열고 닫기 ── */
   let open = false, opener = null, hideTimer = 0;
-  const show = (from) => {
+  const show = (from, fill) => {
+    if (fill) preset(fill);
     if (open) return;
     open = true; opener = from || document.activeElement; clearTimeout(hideTimer);
     panel.hidden = false; document.documentElement.classList.add('inq-open');
@@ -100,6 +102,19 @@ export function setupInquiry() {
   const message = form.elements.message;
   const count = () => { counter.textContent = `${message.value.length} / ${message.maxLength}`; };
   message.addEventListener('input', count); count();
+  /* 내용을 채워서 여는 경우(장비 라인업의 '이 장비로 문의'): 관심 서비스는 고른 것이 없을 때만 고르고, 문의 내용에는 맨 위에 한 줄을 넣는다.
+     사용자가 쓴 글은 지우지 않는다. 앞서 넣었던 줄이 맨 위에 그대로 있으면 새 줄로 바꾼다 */
+  let autoLine = '';
+  const preset = ({ service, line } = {}) => {
+    if (sent) return;
+    const radios = form.elements.service;
+    if (service && radios && !radios.value) { const r = [...radios].find((x) => x.value === service); if (r) r.checked = true; }
+    if (!line) return;
+    let text = message.value;
+    if (autoLine && text.startsWith(autoLine)) text = text.slice(autoLine.length).replace(/^\n/, '');
+    message.value = `${line}\n${text}`.slice(0, message.maxLength); autoLine = line; count();
+    if (form.querySelector('[data-field="message"]')?.classList.contains('is-invalid')) check('message');
+  };
 
   /* ── 상태 표시와 전송 ── */
   const setStatus = (text, kind = 'error') => { statusBox.textContent = text; statusBox.dataset.kind = kind; statusBox.hidden = !text; if (text) statusBox.focus({ preventScroll: false }); };

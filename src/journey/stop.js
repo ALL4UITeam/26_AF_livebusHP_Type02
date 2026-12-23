@@ -96,7 +96,6 @@ export function buildStop(THREE, scene, STOP) {
   const cellsUnder = add(new THREE.PlaneGeometry(1.24, 0.7), S.matte, 0, -0.045, 0, panel); cellsUnder.rotation.x = Math.PI / 2;
   bit.updateMatrixWorld(true);
   const bitPort = new THREE.Vector3(-0.475, 2.08, 0.1).applyMatrix4(bit.matrixWorld);     // 빛이 닿는 곳: 몸체의 버스 쪽 옆면(패널이 아니다)
-  const bitCenter = new THREE.Vector3(0, 1.78, 0.1).applyMatrix4(bit.matrixWorld);
   const bitEdge = [new THREE.Vector3(-0.475, 2.42, 0.1).applyMatrix4(bit.matrixWorld), new THREE.Vector3(-0.475, 1.74, 0.1).applyMatrix4(bit.matrixWorld)], pEdge = [new THREE.Vector3(), new THREE.Vector3()];
 
   /* ── 쉘터: BIT 바로 뒤(브로슈어 표지의 배치). 가는 기둥, 얇은 지붕, 어두운 유리 뒷면, 벤치 ── */
@@ -349,7 +348,7 @@ export function buildStop(THREE, scene, STOP) {
   };
 
   return {
-    phone, bit, bitCenter, bitPort, BIT_AT, sharp,
+    phone, bit, sharp,
     get fxState() { return fx.map((f) => ({ u: +f.u.toFixed(3), on: f.on, done: f.done })); },   // 확인용: 두 전달의 진행 상태
     get keys() { return [bitKey, phone.visible ? phoneKey : '']; },   // 확인용: 두 화면의 현재 상태(스마트폰이 없을 때는 빈 값)
     /** 화면 속 문구는 글꼴이 준비된 뒤 다시 그린다 */

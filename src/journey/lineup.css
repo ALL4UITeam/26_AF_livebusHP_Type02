@@ -1,0 +1,95 @@
+/* BIT 장비 라인업 — 서비스 화면을 덮고 열리는 전체 화면(lineup.js 가 만든다). 색과 서체는 journey.css 의 값을 쓴다 */
+.lu { --card: #0a111e; --soft: #b9c7de; --line-strong: rgba(150, 195, 255, 0.42);
+  position: fixed; inset: 0; z-index: 20; font-size: 16px; line-height: 1.55; color: var(--ink);
+  background: radial-gradient(1100px 520px at 82% -12%, rgba(40, 110, 255, 0.16), rgba(40, 110, 255, 0) 62%), #03070e;
+  opacity: 0; transition: opacity 0.3s; }
+.lu[hidden], .lu [hidden] { display: none !important; }
+.lu.is-open { opacity: 1; }
+.lu :where(p, h2, h3, ul, dl, dt, dd) { margin: 0; padding: 0; }   /* :where — 아래의 개별 여백이 이 초기화보다 앞서게 */
+.lu ul { list-style: none; }
+.lu button { font-family: inherit; -webkit-appearance: none; appearance: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.lu svg { display: block; }
+.lu__sheet { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+.lu__sheet:focus, .lu__detail:focus { outline: none; }
+.lu__in { max-width: 1520px; margin: 0 auto; padding: var(--pad) var(--pad) calc(var(--pad) + 24px); transform: translateY(14px); transition: transform 0.36s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.lu.is-open .lu__in { transform: none; }
+html.lu-open .cursor { display: none; }   /* 이 화면 위에서는 보통의 커서를 쓴다 */
+
+/* 머리: 서비스명 · 제목(장비 수) · 설명, 오른쪽에 닫기 */
+.lu__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.lu__name { display: flex; align-items: center; gap: 12px; font: 700 13px/1.4 var(--font-en); letter-spacing: 0.08em; color: var(--cyan); }
+.lu__name::before { content: ""; width: 22px; height: 1px; background: currentColor; }
+.lu__title { margin-top: 12px; font-size: clamp(26px, 2.8vw, 40px); font-weight: 700; line-height: 1.25; letter-spacing: -0.02em; }
+.lu__count { margin-left: 6px; font-size: 0.5em; font-weight: 600; letter-spacing: 0; color: var(--dim); white-space: nowrap; }
+.lu__desc { margin-top: 8px; font-size: clamp(15.5px, 1.15vw, 17.5px); color: var(--soft); }
+.lu__close, .lu__dclose { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border: 1px solid var(--line); border-radius: 50%; background: none; color: var(--ink); transition: border-color 0.15s, background 0.15s; }
+.lu__close svg, .lu__dclose svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+@media (hover: hover) { .lu__close:hover, .lu__dclose:hover { border-color: var(--cyan); background: rgba(70, 207, 255, 0.12); } }
+.lu__draft { margin-top: 18px; padding: 11px 14px; border: 1px dashed var(--line-strong); border-radius: 6px; font-size: 14.5px; color: var(--soft); }
+
+/* 분류 단추 */
+.lu__filters { display: flex; flex-wrap: wrap; gap: 10px; margin-top: clamp(20px, 2.4vw, 32px); }
+.lu__chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid var(--line-strong); border-radius: 22px; background: none; font-size: 15.5px; font-weight: 600; color: var(--soft); transition: border-color 0.15s, color 0.15s, background 0.15s; }
+.lu__chipn { font-size: 13px; font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums; }
+@media (hover: hover) { .lu__chip:hover { border-color: rgba(170, 210, 255, 0.7); color: var(--ink); } }
+.lu__chip[aria-pressed="true"] { border-color: var(--cyan); background: rgba(70, 207, 255, 0.14); color: #fff; }
+.lu__chip[aria-pressed="true"] .lu__chipn { color: var(--cyan); }
+
+/* 본문: 왼쪽 카드 그리드, 오른쪽 상세 */
+.lu__body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: clamp(20px, 2.2vw, 36px); align-items: start; margin-top: clamp(18px, 2vw, 28px); }
+.lu__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
+.lu__card { display: flex; flex-direction: column; width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); text-align: left; overflow: hidden; transition: border-color 0.15s, background 0.15s, transform 0.2s; }
+@media (hover: hover) { .lu__card:hover { border-color: rgba(170, 210, 255, 0.62); transform: translateY(-2px); } }
+.lu__card[aria-pressed="true"] { border-color: var(--cyan); background: #0d1828; box-shadow: 0 0 0 1px var(--cyan); }
+.lu__thumb, .lu__dimg { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; background: #060c17; color: #8fb6e6; overflow: hidden; }
+.lu__thumb svg, .lu__dimg svg { width: auto; height: 78%; }
+.lu__thumb img, .lu__dimg img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.lu__thumb.is-blank, .lu__dimg.is-blank { color: #3d506f; }
+.lu__soon { position: absolute; left: 0; right: 0; bottom: 10px; font-size: 12.5px; font-weight: 500; text-align: center; color: #62779b; }
+.lu__badge { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--cyan); font-size: 12px; font-weight: 700; line-height: 1; color: #00121f; }
+.lu__thumb .lu__badge { position: absolute; left: 10px; top: 10px; }
+.lu__meta { display: grid; gap: 4px; padding: 13px 14px 15px; }
+.lu__cname { font-size: 16.5px; font-weight: 700; line-height: 1.3; }
+.lu__cgroup { font-size: 13.5px; color: var(--dim); }
+
+.lu__detail { position: sticky; top: var(--pad); border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+.lu__dshade, .lu__dclose { display: none; }
+.lu__dimg { aspect-ratio: 16 / 11; border-bottom: 1px solid var(--line); }
+.lu__dtext { padding: clamp(18px, 1.8vw, 26px); }
+.lu__dtags { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.lu__dgroup { font-size: 14px; font-weight: 600; color: var(--dim); }
+.lu__dname { font-size: clamp(22px, 1.9vw, 28px); font-weight: 700; line-height: 1.3; letter-spacing: -0.02em; }
+.lu__dsum { margin-top: 10px; color: var(--soft); }
+.lu__specs { display: grid; margin-top: 18px; border-top: 1px solid var(--line); font-size: 15.5px; }
+.lu__specs div { display: grid; grid-template-columns: 6.5em 1fr; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.lu__specs dt { color: var(--dim); }
+.lu__none { margin-top: 14px; font-size: 15px; color: var(--dim); }
+.lu__actions { margin-top: 22px; }
+.lu__ask { display: inline-flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 54px; padding: 0 24px; border: 1px solid var(--cyan); border-radius: 6px; background: var(--cyan); color: #00121f; font-size: 17px; font-weight: 700; transition: background 0.2s; }
+.lu__ask::after { content: "→"; transition: transform 0.2s; }
+@media (hover: hover) { .lu__ask:hover { background: #8fe3ff; } .lu__ask:hover::after { transform: translateX(3px); } }
+
+/* 좁은 화면: 카드는 두 줄로, 상세는 카드를 눌렀을 때 아래에서 올라온다 */
+@media (max-width: 899.98px) {
+  .lu__in { padding: 20px 18px 40px; }
+  .lu__body { grid-template-columns: minmax(0, 1fr); }
+  .lu__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .lu__cname { font-size: 15.5px; }
+  .lu__chip { min-height: 42px; padding: 0 15px; font-size: 15px; }
+  .lu__dshade { display: block; position: fixed; inset: 0; z-index: 1; background: rgba(0, 1, 5, 0.66); opacity: 0; visibility: hidden; transition: opacity 0.25s, visibility 0s 0.25s; }
+  .lu__detail { position: fixed; z-index: 2; left: 0; right: 0; top: auto; bottom: 0; max-height: 86%; overflow-y: auto; overscroll-behavior: contain; border-width: 1px 0 0; border-radius: 16px 16px 0 0;
+    transform: translateY(102%); visibility: hidden; transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 0.32s; }
+  .lu.has-pick .lu__dshade { opacity: 1; visibility: visible; transition: opacity 0.25s; }
+  .lu.has-pick .lu__detail { transform: none; visibility: visible; transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .lu__dclose { display: grid; position: absolute; z-index: 1; right: 12px; top: 12px; width: 42px; height: 42px; background: rgba(3, 7, 14, 0.7); }
+  .lu__dimg { aspect-ratio: 16 / 9; }
+  .lu__dtext { padding: 18px 18px calc(22px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 899.98px) and (orientation: landscape) and (max-height: 520px) {
+  .lu__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lu__dimg { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lu, .lu *, .lu *::before, .lu *::after { transition: none !important; }
+  .lu__in { transform: none; }
+}

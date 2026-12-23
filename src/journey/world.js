@@ -243,7 +243,7 @@ export function buildWorld(THREE, scene, { mobile, bodyGeometry, path = [] }) {
   const poles = [], heads = [], bollards = [], trunks = [], crowns = [], pits = [];
   for (let x = X0 + 10; x < X1; x += 32) for (const s of [1, -1]) {
     const px = x + (s === 1 ? 0 : 16), pz = s === 1 ? RZ1 + 0.7 : RZ0 - 0.7;
-    if (CROSS.some((c) => Math.abs(c - px) < 10) || (s === 1 && Math.abs(px - 501) < 15)) continue;   // 정류장 자리는 비워 둔다
+    if (CROSS.some((c) => Math.abs(c - px) < 10) || (s === 1 && px > 486 && px < 541)) continue;   // 정류장 자리와, 그 다음의 WITH US 배너(withus.js, 529m 지점의 인도 바깥) 뒤는 비워 둔다
     poles.push([px, 3.6, pz, 0.13, 7.2, 0.13], [px, 7.15, pz - s * 1.1, 0.09, 0.09, 2.2], [px, 0.2, pz, 0.26, 0.4, 0.26]);
     heads.push([px, 7.08, pz - s * 2.1, 0.5, 0.07, 0.24]);
   }

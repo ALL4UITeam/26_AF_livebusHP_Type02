@@ -12,9 +12,10 @@
  * 차량 내 단말기(OBE)와 그 화면은 2026-12-15 에 뺐다(OBE 장면을 없앴다).
  */
 import { installGLTFLoader } from './vendor/gltf-loader.r128.js';
+import { MeshoptDecoder } from './vendor/meshopt-decoder.js';
 
 const CABIN_URL = new URL('./bus-cabin.glb', import.meta.url).href;
-const CABIN_BYTES = 1.58e6;                                // bus-cabin.glb 의 크기(어림). 로딩 화면의 진행률을 셀 때, 서버가 전체 크기를 알려 주지 않으면 쓴다
+const CABIN_BYTES = 0.69e6;                                // bus-cabin.glb 의 크기(어림). 로딩 화면의 진행률을 셀 때, 서버가 전체 크기를 알려 주지 않으면 쓴다
 
 export function buildCabin(THREE, group, inject, { YB, wells }) {
   const root = new THREE.Group(); group.add(root);
@@ -25,6 +26,16 @@ export function buildCabin(THREE, group, inject, { YB, wells }) {
   /* 바퀴집 통 안으로 들어간 실내 면은 그리지 않는다. 실내의 바닥과 단은 차체 폭만큼 넓어서 바퀴집을 가로지르는데, 그대로 두면 밖에서 볼 때
      바닥의 옆 끝이 휠 앞을 지나는 가는 가로선으로 보인다(2026-12-15 수정). 실내에서는 이 자리가 어두운 통에 가려 있어서 달라지는 것이 없다.
      wells: { axles: 차축의 x, y: 차축의 높이, r: 통의 반지름, z: 통이 시작하는 |z| } (차체 기준 좌표) */
+  /* 모델 파일은 용량을 줄이려고 정점 좌표를 정수로 줄여 담았고(KHR_mesh_quantization), 제자리로 돌리는 변환은 노드에 들어 있다.
+     이 실내의 shader 는 정점 좌표를 차체 기준 좌표로 쓴다(바퀴집 자르기, 실내등이 켜지는 자리). 그래서 불러온 뒤 변환을 정점에 풀어 넣어
+     차체 기준 좌표의 실수 값으로 되돌린다. 줄이지 않은 모델을 넣어도 그대로 동작한다(변환이 없으면 값이 그대로다) */
+  const unpack = (geo, matrix) => {
+    const pos = geo.attributes.position, arr = pos.array || pos.data.array, out = new Float32Array(pos.count * 3), v = new THREE.Vector3();
+    const k = pos.normalized ? (arr instanceof Int16Array ? 1 / 32767 : arr instanceof Uint16Array ? 1 / 65535 : arr instanceof Int8Array ? 1 / 127 : arr instanceof Uint8Array ? 1 / 255 : 1) : 1;
+    for (let i = 0; i < pos.count; i++) { v.set(pos.getX(i) * k, pos.getY(i) * k, pos.getZ(i) * k).applyMatrix4(matrix); out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z; }
+    geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+    return geo;
+  };
   const wakeU = { value: new THREE.Vector2(-99, 1) };                                // 실내등이 들어온 자리: x 보다 앞쪽은 켜졌고 뒤쪽은 y 만큼만 밝다(오프닝에서 앞에서 뒤로 켜진다)
   const clipWells = (m) => {
     if (!wells) return m;
@@ -130,10 +141,13 @@ export function buildCabin(THREE, group, inject, { YB, wells }) {
       return new Promise((resolve) => {
         try {
           const Loader = installGLTFLoader(THREE);
-          new Loader().load(CABIN_URL, (gltf) => {
+          const loader = new Loader(); loader.setMeshoptDecoder(MeshoptDecoder);
+          loader.load(CABIN_URL, (gltf) => {
+            const holder = new THREE.Group(); gltf.scene.updateMatrixWorld(true);
             gltf.scene.traverse((o) => { if (!o.isMesh) return; const map = o.material.map; if (map) { map.anisotropy = 8; }
-              const m = clipWells(inject(new THREE.MeshBasicMaterial({ map }))); m.color.setScalar(BAKED_GAIN); baked.push(m); o.material = m; o.frustumCulled = false; });   // 조명 계산 없이 구운 색 그대로(모델에는 법선이 없다)
-            root.add(gltf.scene); fallback.visible = false; model = true; resolve(true);
+              const m = clipWells(inject(new THREE.MeshBasicMaterial({ map }))); m.color.setScalar(BAKED_GAIN); baked.push(m);   // 조명 계산 없이 구운 색 그대로(모델에는 법선이 없다)
+              const mesh = new THREE.Mesh(unpack(o.geometry, o.matrixWorld), m); mesh.frustumCulled = false; holder.add(mesh); });
+            root.add(holder); fallback.visible = false; model = true; resolve(true);
           }, (e) => { if (onProgress && e && e.loaded) onProgress(Math.min(1, e.loaded / (e.lengthComputable && e.total ? e.total : CABIN_BYTES))); }, (err) => { console.warn('버스 실내 모델을 불러오지 못해 코드로 만든 실내를 씁니다.', err); resolve(false); });
         } catch (err) { console.warn('버스 실내 모델을 불러오지 못해 코드로 만든 실내를 씁니다.', err); resolve(false); }
       });
